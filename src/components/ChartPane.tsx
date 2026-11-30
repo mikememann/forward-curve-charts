@@ -50,6 +50,7 @@ interface Props {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onStatus: (message: string | null) => void;
+  onManualRange: () => void;
   /** Single-chart mode already has the big header, so the pane chrome stays out of the way. */
   solo?: boolean;
 }
@@ -242,6 +243,10 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
             syncRange={props.syncRange}
             onSyncTime={props.active ? props.onSyncTime : undefined}
             onSyncRange={props.onSyncRange}
+            rangePreset={settings.range}
+            onManualRange={() => {
+              if (settings.range) props.onManualRange();
+            }}
           />
         )}
         {!unavailable && settings.view === "chart" && !payload && !error && <div className="chart-skeleton">Loading chart…</div>}

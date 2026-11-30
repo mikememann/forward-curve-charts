@@ -4,6 +4,7 @@ import { hitTest, renderScene, type AvwapPath, type CloudSeg, type DrawScene } f
 import type { ChartType, IndicatorToggles, Tool } from "@/components/uiTypes";
 import { anchoredVwap, findDivergences } from "@/lib/indicators";
 import { indexForTime, newId, timeForIndex, type Drawing, type Point } from "@/lib/drawings";
+import { logicalWindow, rangeStart, type RangePreset } from "@/lib/range";
 import type { Divergence, EnrichedBar, OhlcResponse } from "@/lib/types";
 import {
   BarSeries,
@@ -57,6 +58,9 @@ interface Props {
   syncRange?: { from: number; to: number } | null;
   onSyncTime?: (time: number | null) => void;
   onSyncRange?: (range: { from: number; to: number }) => void;
+  /** Highlighted 3M/6M/1Y/2Y window. Null means the user zoomed by hand. */
+  rangePreset?: RangePreset | null;
+  onManualRange?: () => void;
 }
 
 export function PriceChart(props: Props) {
@@ -108,6 +112,7 @@ export function PriceChart(props: Props) {
       if (echoRef.current) return;
       const range = chart.timeScale().getVisibleRange();
       if (!range || typeof range.from !== "number" || typeof range.to !== "number") return;
+      propsRef.current.onManualRange?.();
       propsRef.current.onSyncRange?.({ from: range.from, to: range.to });
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
@@ -137,8 +142,14 @@ export function PriceChart(props: Props) {
     const bars = dedupe(props.payload.bars);
     barsRef.current = bars;
     const key = `${props.payload.ticker}|${props.payload.timeframe}`;
-    const preserve = keyRef.current === key ? chart.timeScale().getVisibleLogicalRange() : null;
+    const sameSeries = keyRef.current === key;
+    const previous = chart.timeScale().getVisibleRange();
+    const previousSpan = !sameSeries && previous && typeof previous.from === "number" && typeof previous.to === "number"
+      ? previous.to - previous.from
+      : null;
+    const preserve = sameSeries ? chart.timeScale().getVisibleLogicalRange() : null;
     keyRef.current = key;
+    echoRef.current = true;
 
     for (const s of extraRef.current) {
       try { chart.removeSeries(s); } catch { /* series belonged to a replaced chart */ }
@@ -349,14 +360,23 @@ export function PriceChart(props: Props) {
       chart.priceScale("compare").applyOptions({ visible: true, borderColor: "#2a2f3a" });
     }
 
-    if (preserve) chart.timeScale().setVisibleLogicalRange(preserve);
+    const presetSpan = props.rangePreset && bars.length
+      ? bars[bars.length - 1].time - rangeStart(bars[bars.length - 1].time, props.rangePreset)
+      : null;
+    const span = presetSpan ?? previousSpan;
+    const window = span != null ? logicalWindow(bars.map((b) => b.time), span) : null;
+    if (window) chart.timeScale().setVisibleLogicalRange(window);
+    else if (preserve) chart.timeScale().setVisibleLogicalRange(preserve);
     else {
       const n = bars.length;
       const view = Math.min(170, n);
       chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - view), to: n + 4 });
     }
-    requestAnimationFrame(() => paint(chart));
-  }, [props.payload, props.chartType, props.logScale, props.show, props.compare, chartReady]);
+    requestAnimationFrame(() => {
+      echoRef.current = false;
+      paint(chart);
+    });
+  }, [props.payload, props.chartType, props.logScale, props.show, props.compare, props.rangePreset, chartReady]);
 
   useEffect(() => {
     draftRef.current = [];

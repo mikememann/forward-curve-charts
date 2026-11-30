@@ -14,6 +14,7 @@ import { fetchCurve } from "@/lib/clientCache";
 import { decodeLayout, encodeLayout, setLayoutCount, singleLayout, type DeskLayout, type LayoutCount, type PaneSettings } from "@/lib/layout";
 import { newId, riskReward, type Drawing, type TradeDrawing } from "@/lib/drawings";
 import { formatChange, formatPct, formatPrice } from "@/lib/format";
+import { RANGE_PRESETS, timeframeForRange, type RangePreset } from "@/lib/range";
 import { formatAge, formatLondon } from "@/lib/time";
 import type { CurveResponse, EnrichedBar, OhlcResponse, Quote, Timeframe } from "@/lib/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -86,12 +87,12 @@ export function ChartWorkspace() {
     });
   }, []);
 
-  const setTimeframe = (tf: Timeframe) => updateActive({ timeframe: tf });
   const setChartType = (t: ChartType) => updateActive({ chartType: t });
   const setLogScale = (next: boolean | ((v: boolean) => boolean)) => updateActive((p) => ({ logScale: typeof next === "function" ? next(p.logScale) : next }));
   const setShow = (next: IndicatorToggles | ((s: IndicatorToggles) => IndicatorToggles)) => updateActive((p) => ({ show: typeof next === "function" ? next(p.show) : next }));
   const setSeriesMode = (mode: SeriesMode) => updateActive({ seriesMode: mode });
   const setView = (next: "chart" | "curve") => updateActive({ view: next });
+  const setRange = (preset: RangePreset) => updateActive((p) => ({ range: preset, timeframe: timeframeForRange(p.timeframe), view: "chart" }));
 
   useEffect(() => {
     const prefs = readJson<Prefs>("mm-charts:prefs:v1");
@@ -106,7 +107,7 @@ export function ChartWorkspace() {
       if (strip && fromUrl.panes[fromUrl.active]) fromUrl.panes[fromUrl.active].strip = strip;
       setDesk(fromUrl);
     } else if (savedLayout && savedLayout.panes?.length && savedLayout.panes.every((p) => p && p.marketId && p.show)) {
-      setDesk({ ...savedLayout, panes: savedLayout.panes.map((p) => ({ ...p, strip: p.strip || "front", source: p.source || "auto" })) });
+      setDesk({ ...savedLayout, panes: savedLayout.panes.map((p) => ({ ...p, strip: p.strip || "front", source: p.source || "auto", range: p.range ?? null })) });
     } else {
       const tf = url.get("tf");
       const id = url.get("m") || prefs?.marketId || "brent";
@@ -366,7 +367,18 @@ export function ChartWorkspace() {
         <div className="toolbar">
           <div className="seg">
             {TFS.map((tf) => (
-              <button key={tf} className={timeframe === tf ? "on" : ""} onClick={() => { setTimeframe(tf); setView("chart"); }} type="button">{tf}</button>
+              <button key={tf} className={timeframe === tf ? "on" : ""} onClick={() => updateActive({ timeframe: tf, range: null, view: "chart" })} type="button">{tf}</button>
+            ))}
+          </div>
+          <div className="seg" aria-label="Visible range">
+            {RANGE_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                className={pane.range === preset ? "on" : ""}
+                type="button"
+                title={`Show ${preset} ending at the latest bar`}
+                onClick={() => setRange(preset)}
+              >{preset}</button>
             ))}
           </div>
           <div className="seg">
@@ -584,6 +596,13 @@ export function ChartWorkspace() {
                         if (!desk.syncCrosshair) return prev;
                         if (prev && prev.source === index && prev.time === time) return prev;
                         return { time, source: index };
+                      });
+                    }}
+                    onManualRange={() => {
+                      setDesk((d) => {
+                        const current = d.panes[index];
+                        if (!current?.range) return d;
+                        return { ...d, panes: d.panes.map((p, i) => i === index ? { ...p, range: null } : p) };
                       });
                     }}
                     onSyncRange={(range) => {

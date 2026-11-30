@@ -1,4 +1,5 @@
 import { DEFAULT_TOGGLES, type ChartType, type IndicatorToggles, type SeriesMode } from "@/components/uiTypes";
+import type { RangePreset } from "@/lib/range";
 import type { Timeframe } from "@/lib/types";
 
 export type LayoutCount = 1 | 2 | 4 | 6;
@@ -15,6 +16,8 @@ export interface PaneSettings {
   strip: string;
   /** Per-pane override of the source chain. */
   source: "auto" | "ig" | "free";
+  /** Highlighted view-range button. Null after a manual zoom or pan. */
+  range: RangePreset | null;
 }
 
 export interface DeskLayout {
@@ -52,6 +55,7 @@ export function paneSettings(marketId: string, timeframe: Timeframe = "1d", seri
     view: "chart",
     strip: "front",
     source: "auto",
+    range: null,
   };
 }
 
@@ -131,11 +135,12 @@ function encodePane(p: PaneSettings): string {
   const view = p.view === "curve" ? "v" : "h";
   const type = p.chartType === "line" ? "l" : p.chartType === "ohlc" ? "o" : "k";
   const source = p.source === "ig" ? "i" : p.source === "free" ? "f" : "a";
-  return [p.marketId, p.timeframe, mode, view, type, p.logScale ? "1" : "0", maskOf(p.show), p.strip || "front", source].join(".");
+  const range = p.range === "3M" ? "3" : p.range === "6M" ? "6" : p.range === "1Y" ? "1" : p.range === "2Y" ? "2" : "0";
+  return [p.marketId, p.timeframe, mode, view, type, p.logScale ? "1" : "0", maskOf(p.show), p.strip || "front", source, range].join(".");
 }
 
 function decodePane(raw: string): PaneSettings | null {
-  const [marketId, tf, mode, view, type, log, mask, strip, source] = raw.split(".");
+  const [marketId, tf, mode, view, type, log, mask, strip, source, range] = raw.split(".");
   if (!marketId || !TF.has(tf as Timeframe)) return null;
   return {
     marketId,
@@ -147,6 +152,7 @@ function decodePane(raw: string): PaneSettings | null {
     show: mask ? showOf(mask) : { ...DEFAULT_TOGGLES },
     strip: strip || "front",
     source: source === "i" ? "ig" : source === "f" ? "free" : "auto",
+    range: range === "3" ? "3M" : range === "6" ? "6M" : range === "1" ? "1Y" : range === "2" ? "2Y" : null,
   };
 }
 
