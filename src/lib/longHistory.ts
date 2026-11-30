@@ -14,6 +14,7 @@ import {
   yearsBack,
   type CachedHistory,
 } from "@/lib/history";
+import { readIgArchive } from "@/lib/igArchiveRun";
 import { currentAllowance, igConfigured, loadIgBars } from "@/lib/ig";
 import { IG_LOW_ALLOWANCE, IG_MAX_BARS } from "@/lib/sourceChain";
 import { loadContracts, loadIceSeries, pickContract } from "@/lib/ice";
@@ -316,7 +317,10 @@ async function maybeIg(
   const remaining = currentAllowance()?.remainingAllowance ?? null;
   const low = remaining != null && remaining < IG_LOW_ALLOWANCE;
   try {
-    const loaded = await loadIgBars(market.igEpic, "1d", low ? IG_TAIL_BARS : IG_MAX_BARS["1d"], { allowDeep: !low });
+    const archive = await readIgArchive(market.igEpic);
+    const loaded = archive.bars.length
+      ? { bars: archive.bars, deep: true }
+      : await loadIgBars(market.igEpic, "1d", low ? IG_TAIL_BARS : IG_MAX_BARS["1d"], { allowDeep: !low });
     if (!loaded.bars.length) {
       warnings.push("IG returned no prices. The history is the free series.");
       return { bars, usedIg: false };
