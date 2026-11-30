@@ -7,6 +7,7 @@ import { bucketBars } from "@/lib/bucket";
 import { HISTORY_BARS_1D, HISTORY_BARS_1W, seriesIsCloseOnly, CLOSE_ONLY_NOTE } from "@/lib/history";
 import { buildDailyHistory } from "@/lib/longHistory";
 import { resolveContract } from "@/lib/contracts";
+import { readIgArchive } from "@/lib/igArchiveRun";
 import { currentAllowance, igConfigured, loadIgBars } from "@/lib/ig";
 import { loadIceSeries } from "@/lib/ice";
 import { enrich, lastSma } from "@/lib/indicators";
@@ -342,11 +343,17 @@ async function explicitIgDaily(market: MarketView, timeframe: Timeframe): Promis
     return { body: null, failure: choice.reason ?? "IG was not used. Showing the free series instead." };
   }
   try {
-    const loaded = await loadIgBars(market.igEpic!, "1d", choice.igBars);
+    const archive = await readIgArchive(market.igEpic!);
+    const loaded = archive.bars.length
+      ? { bars: archive.bars, allowance: currentAllowance(), fromArchive: true }
+      : { ...(await loadIgBars(market.igEpic!, "1d", choice.igBars)), fromArchive: false };
     if (!loaded.bars.length) return { body: null, failure: "IG returned no prices. Showing the free series instead." };
     const series = timeframe === "1w" ? bucket(loaded.bars, "1w") : loaded.bars;
+    const from = loaded.bars[0] ? new Date(loaded.bars[0].time * 1000).toISOString().slice(0, 10) : "the first IG bar";
     const igWarnings = [
-      `IG daily history is the last ${loaded.bars.length} sessions, capped at ${choice.igBars}. The long free file is not attached.`,
+      loaded.fromArchive
+        ? `IG daily archive: ${loaded.bars.length} sessions from ${from}.${archive.done ? "" : " Backfill is still running."}`
+        : `IG daily history is the last ${loaded.bars.length} sessions, capped at ${choice.igBars}. The long free file is not attached.`,
     ];
     if (timeframe === "1w") igWarnings.push("Each week is the open, high, low and close of those IG daily bars.");
     const sma200Daily = lastSma(loaded.bars.map((b) => b.close), 200);

@@ -1,6 +1,6 @@
 import "server-only";
 import { igCall } from "@/lib/igAllow";
-import { extraPageNumbers, mergeBars, pageQuery, parseIgPrices, planIgFetch, priceQuery, barsFromCache, decodeKv, type IgAllowance, type IgPageData, type IgPricesBody } from "@/lib/igParse";
+import { dailyRangeQuery, extraPageNumbers, mergeBars, pageQuery, parseIgPrices, planIgFetch, priceQuery, barsFromCache, decodeKv, type IgAllowance, type IgPageData, type IgPricesBody } from "@/lib/igParse";
 import { readStoredJson, writeStoredJson } from "@/lib/barStore";
 import type { Bar, Timeframe } from "@/lib/types";
 
@@ -132,6 +132,27 @@ export async function loadIgBars(
   const probed = plan.markProbed && (stored.probed || got.bars.length > 0);
   if (bars.length) await writeStoredJson(key, { bars, probed, savedAt: Math.floor(Date.now() / 1000) });
   return { bars, allowance, deep: probed };
+}
+
+/** Latest daily page, or one date window when walking backwards. Read-only. */
+export async function fetchIgDailyPage(epic: string, opts: { from?: string | null; to?: string | null; max: number }): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {
+  const first = await readPricePage(epic, dailyRangeQuery(opts));
+  let bars = first.bars;
+  let pageAllowance = first.allowance;
+  const pageSize = first.page?.pageSize && first.page.pageSize > 0 ? first.page.pageSize : 20;
+  for (const pageNumber of extraPageNumbers(first.page)) {
+    const params = dailyRangeQuery(opts);
+    params.set("pageSize", String(pageSize));
+    params.set("pageNumber", String(pageNumber));
+    const next = await readPricePage(epic, params);
+    if (next.allowance) pageAllowance = next.allowance;
+    bars = mergeBars(bars, next.bars);
+  }
+  return { bars, allowance: pageAllowance };
+}
+
+export async function readIgDepthCache(epic: string): Promise<Bar[]> {
+  return readDepth(await readStoredJson(`ig:${epic}:DAY`)).bars;
 }
 
 async function fetchPriceWindow(epic: string, resolution: string, max: number): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {

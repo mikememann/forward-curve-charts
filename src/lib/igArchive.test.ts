@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Bar } from "./types";
+import { archiveCursor, archivePageSize, extendedEarlier, mergeArchive, sortIgMarkets, weeklyFromDaily, windowBefore } from "./igArchive";
+
+function bar(day: string, close: number): Bar {
+  return { time: Date.parse(`${day}T12:00:00Z`) / 1000, open: close, high: close + 2, low: close - 1, close, volume: 1 };
+}
+
+test("archive budget keeps the 3000-point reserve", () => {
+  assert.equal(archivePageSize(5000), 200);
+  assert.equal(archivePageSize(3100), 100);
+  assert.equal(archivePageSize(3000), 0);
+  assert.equal(archivePageSize(2000), 0);
+  assert.equal(archivePageSize(null), 0);
+});
+
+test("backfill merges by day and only moves the cursor when history gets older", () => {
+  const recent = [bar("2025-09-24", 4200), bar("2025-09-25", 4210)];
+  const older = [bar("2024-01-02", 3000), bar("2025-09-24", 4190)];
+  const merged = mergeArchive(recent, older);
+  assert.deepEqual(merged.map((b) => b.close), [3000, 4190, 4210]);
+  assert.equal(extendedEarlier(recent, merged), true);
+  assert.equal(extendedEarlier(merged, mergeArchive(merged, [bar("2025-09-26", 4220)])), false);
+  assert.equal(archiveCursor(merged[0].time), "2024-01-01T00:00:00");
+  assert.equal(windowBefore("2025-09-23T00:00:00", 150).to, "2025-09-23T00:00:00");
+  assert.equal(windowBefore("2025-09-23T00:00:00", 150).from, "2025-04-26T00:00:00");
+});
+
+test("weekly bars are derived from the daily archive", () => {
+  const days = ["2025-09-22", "2025-09-23", "2025-09-24", "2025-09-25", "2025-09-26"].map((d, i) => bar(d, 100 + i));
+  const weeks = weeklyFromDaily(days);
+  assert.equal(weeks.length, 1);
+  assert.equal(weeks[0].open, 100);
+  assert.equal(weeks[0].high, 106);
+  assert.equal(weeks[0].low, 99);
+  assert.equal(weeks[0].close, 104);
+});
+
+test("commodities are backfilled before FX and equities", () => {
+  const rows = sortIgMarkets([
+    { id: "nvda", epic: "UC" },
+    { id: "gold", epic: "GC" },
+    { id: "cocoa", epic: "LCC" },
+    { id: "gbpusd", epic: "GBP" },
+    { id: "brent", epic: "LCO" },
+  ]);
+  assert.deepEqual(rows.map((r) => r.id), ["cocoa", "brent", "gold", "gbpusd", "nvda"]);
+});

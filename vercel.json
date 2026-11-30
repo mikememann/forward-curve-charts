@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/ttf-cot",
       "schedule": "0 18 * * 5"
+    },
+    {
+      "path": "/api/cron/ig-archive",
+      "schedule": "0 6 * * *"
     }
   ]
 }

@@ -1,0 +1,70 @@
+import { bucket } from "@/lib/aggregate";
+import { stitchByDay } from "@/lib/history";
+import type { Bar } from "@/lib/types";
+
+/** Leave this many weekly points for ordinary chart loads. */
+export const IG_ARCHIVE_RESERVE = 3000;
+/** Points asked from IG in one backwards page. */
+export const IG_ARCHIVE_PAGE = 200;
+
+const PRIORITY = ["cocoa", "sugar", "brent", "wti", "ttf", "hh", "wheat", "corn", "robusta", "gold"];
+
+export interface IgMarketRef {
+  id: string;
+  name: string;
+  epic: string;
+}
+
+export function archivePageSize(remaining: number | null, reserve = IG_ARCHIVE_RESERVE, page = IG_ARCHIVE_PAGE): number {
+  if (remaining == null || remaining <= reserve) return 0;
+  return Math.min(page, remaining - reserve);
+}
+
+export function sortIgMarkets<T extends { id: string }>(rows: T[]): T[] {
+  const rank = (id: string) => {
+    const index = PRIORITY.indexOf(id);
+    return index === -1 ? PRIORITY.length : index;
+  };
+  return [...rows].sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id));
+}
+
+export function formatIgStamp(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}T00:00:00`;
+}
+
+/** IG `to` timestamp: the UTC day before the earliest bar already kept. */
+export function archiveCursor(earliestUnix: number): string {
+  const d = new Date(earliestUnix * 1000);
+  d.setUTCDate(d.getUTCDate() - 1);
+  d.setUTCHours(0, 0, 0, 0);
+  return formatIgStamp(d);
+}
+
+/** About 150 calendar days, so a daily bar every day stays inside one allowance page. */
+export function windowBefore(cursor: string, days = 150): { from: string; to: string } {
+  const to = new Date(`${cursor}Z`);
+  const from = new Date(to.getTime() - days * 86_400_000);
+  return { from: formatIgStamp(from), to: cursor };
+}
+
+export function isoDay(unix: number): string {
+  return new Date(unix * 1000).toISOString().slice(0, 10);
+}
+
+/** Incoming bars replace the same London day. Nothing already stored is dropped. */
+export function mergeArchive(existing: Bar[], incoming: Bar[]): Bar[] {
+  return stitchByDay(existing, incoming);
+}
+
+export function extendedEarlier(before: Bar[], after: Bar[]): boolean {
+  const next = after[0]?.time;
+  if (next == null) return false;
+  const prev = before[0]?.time;
+  if (prev == null) return true;
+  return next < prev - 12 * 3600;
+}
+
+export function weeklyFromDaily(bars: Bar[]): Bar[] {
+  return bucket(bars, "1w");
+}

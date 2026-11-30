@@ -75,6 +75,18 @@ export interface IgPricesBody {
  * page, so max=N without pageSize=0 can omit the newest bars.
  * pageSize=0 asks for the whole window in one response.
  */
+/** Latest daily page, or one bounded window ending at `to` when walking backwards. */
+export function dailyRangeQuery(opts: { from?: string | null; to?: string | null; max: number }): URLSearchParams {
+  const params = new URLSearchParams({
+    resolution: "DAY",
+    max: String(opts.max),
+    pageSize: "0",
+  });
+  if (opts.from) params.set("from", opts.from);
+  if (opts.to) params.set("to", opts.to);
+  return params;
+}
+
 export function priceQuery(resolution: string, max: number): URLSearchParams {
   return new URLSearchParams({
     resolution,
