@@ -7,8 +7,8 @@ export const HISTORY_BARS_1D = 4000;
 /** About ten years of weeks. */
 export const HISTORY_BARS_1W = 600;
 /**
- * Recent IG daily bars joined onto the free history.
- * Ten years is never requested from IG.
+ * IG sessions joined when the weekly allowance is too low for a full-depth fetch
+ * and no deep cache exists yet. Ten years is never requested from IG.
  */
 export const IG_TAIL_BARS = 40;
 

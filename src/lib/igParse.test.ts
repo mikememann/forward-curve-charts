@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allowanceFromCache, barsFromCache, extraPageNumbers, igMid, mergeBars, pageQuery, parseIgPrices, priceQuery, sessionFromCache } from "./igParse";
+import { allowanceFromCache, barsFromCache, extraPageNumbers, igMid, mergeBars, pageQuery, parseIgPrices, planIgFetch, priceQuery, sessionFromCache } from "./igParse";
 
 test("OHLC is the mid of bid and ask", () => {
   assert.equal(igMid({ bid: 9047.5, ask: 9048.5, lastTraded: null }), 9048);
@@ -65,6 +65,15 @@ test("a paged DAY history keeps the newest page, for MINUTE_15 and HOUR too", ()
 });
 
 const sample = [{ time: 1_700_000_000, open: 10, high: 12, low: 9, close: 11, volume: 4 }];
+
+test("IG depth is fetched once, then only a short tail, and a low allowance skips the deep call", () => {
+  assert.deepEqual(planIgFetch({ timeframe: "1d", want: 300, allowDeep: true, probed: false, cached: 0, fresh: false }), { fetch: 300, markProbed: true });
+  assert.deepEqual(planIgFetch({ timeframe: "1d", want: 300, allowDeep: true, probed: true, cached: 102, fresh: true }), { fetch: null, markProbed: true });
+  assert.deepEqual(planIgFetch({ timeframe: "1d", want: 300, allowDeep: true, probed: true, cached: 102, fresh: false }), { fetch: 8, markProbed: true });
+  assert.deepEqual(planIgFetch({ timeframe: "1d", want: 40, allowDeep: false, probed: true, cached: 102, fresh: false }), { fetch: null, markProbed: true });
+  assert.deepEqual(planIgFetch({ timeframe: "1d", want: 40, allowDeep: false, probed: false, cached: 0, fresh: false }), { fetch: 40, markProbed: false });
+  assert.deepEqual(planIgFetch({ timeframe: "1h", want: 200, allowDeep: true, probed: false, cached: 0, fresh: false }), { fetch: 200, markProbed: true });
+});
 
 test("KV cache accepts a JSON string or an already-parsed value, and rejects anything else", () => {
   const asString = { result: JSON.stringify(sample) };

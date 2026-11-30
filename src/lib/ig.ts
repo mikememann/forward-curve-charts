@@ -1,7 +1,7 @@
 import "server-only";
-import { readStoredBars, writeStoredBars } from "@/lib/barStore";
 import { igCall } from "@/lib/igAllow";
-import { extraPageNumbers, mergeBars, pageQuery, parseIgPrices, priceQuery, type IgAllowance, type IgPageData, type IgPricesBody } from "@/lib/igParse";
+import { extraPageNumbers, mergeBars, pageQuery, parseIgPrices, planIgFetch, priceQuery, barsFromCache, decodeKv, type IgAllowance, type IgPageData, type IgPricesBody } from "@/lib/igParse";
+import { readStoredJson, writeStoredJson } from "@/lib/barStore";
 import type { Bar, Timeframe } from "@/lib/types";
 
 /**
@@ -20,8 +20,6 @@ const RESOLUTION: Record<"15m" | "1h" | "1d", string> = {
   "1h": "HOUR",
   "1d": "DAY",
 };
-
-const CHUNK = 100;
 
 // Session and the weekly allowance live in this process only. They are not read from KV.
 // A KV payload for either one would go through sessionFromCache / allowanceFromCache,
@@ -91,38 +89,49 @@ function storeKey(epic: string, resolution: string): string {
   return `ig:${epic}:${resolution}`;
 }
 
-async function readBars(key: string): Promise<Bar[]> {
-  return readStoredBars(key);
+function readDepth(raw: unknown): { bars: Bar[]; probed: boolean } {
+  const value = decodeKv(raw);
+  if (Array.isArray(value)) return { bars: barsFromCache(value) ?? [], probed: false };
+  if (!value || typeof value !== "object" || !Array.isArray((value as { bars?: unknown }).bars)) {
+    return { bars: [], probed: false };
+  }
+  const row = value as { bars: unknown; probed?: unknown };
+  return { bars: barsFromCache(row.bars) ?? [], probed: row.probed === true };
 }
 
-async function writeBars(key: string, bars: Bar[]): Promise<void> {
-  await writeStoredBars(key, bars);
-}
-
-export async function loadIgBars(epic: string, timeframe: "15m" | "1h" | "1d", want: number): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {
+/**
+ * IG prices for one epic. The maximum window is requested once and stored.
+ * A later call refreshes only the recent tail. `allowDeep: false` never starts
+ * that first full window (used when the weekly allowance is already low).
+ * `deep` is true when the returned bars are that cached full window.
+ */
+export async function loadIgBars(
+  epic: string,
+  timeframe: "15m" | "1h" | "1d",
+  want: number,
+  opts?: { allowDeep?: boolean },
+): Promise<{ bars: Bar[]; allowance: IgAllowance | null; deep: boolean }> {
   const resolution = RESOLUTION[timeframe];
   const key = storeKey(epic, resolution);
-  let bars = await readBars(key);
-  if (!Array.isArray(bars)) bars = [];
+  const stored = readDepth(await readStoredJson(key));
   const period = timeframe === "15m" ? 900 : timeframe === "1h" ? 3600 : 86_400;
-  const newest = bars.at(-1)?.time ?? 0;
-  const fresh = newest > Math.floor(Date.now() / 1000) - period * 2;
-  if (bars.length >= want && fresh) {
-    return { bars: bars.slice(-want), allowance };
-  }
-  let guard = 0;
-  while (bars.length < want && guard < 4) {
-    const ask = Math.min(CHUNK, Math.max(want, 20));
-    const got = await fetchPriceWindow(epic, resolution, ask);
-    if (got.allowance) allowance = got.allowance;
-    const before = bars.length;
-    bars = mergeBars(bars, got.bars);
-    if (got.bars.length === 0 || bars.length === before) break;
-    guard += 1;
-    if (got.bars.length >= ask) break;
-  }
-  await writeBars(key, bars);
-  return { bars: bars.slice(-want), allowance };
+  const newest = stored.bars.at(-1)?.time ?? 0;
+  const fresh = stored.bars.length > 0 && newest > Math.floor(Date.now() / 1000) - period * 2;
+  const plan = planIgFetch({
+    timeframe,
+    want,
+    allowDeep: opts?.allowDeep ?? true,
+    probed: stored.probed,
+    cached: stored.bars.length,
+    fresh,
+  });
+  if (plan.fetch == null) return { bars: stored.bars, allowance, deep: stored.probed };
+  const got = await fetchPriceWindow(epic, resolution, plan.fetch);
+  if (got.allowance) allowance = got.allowance;
+  const bars = mergeBars(stored.bars, got.bars);
+  const probed = plan.markProbed && (stored.probed || got.bars.length > 0);
+  if (bars.length) await writeStoredJson(key, { bars, probed, savedAt: Math.floor(Date.now() / 1000) });
+  return { bars, allowance, deep: probed };
 }
 
 async function fetchPriceWindow(epic: string, resolution: string, max: number): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {

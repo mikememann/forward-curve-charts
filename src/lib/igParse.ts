@@ -1,4 +1,41 @@
+import { IG_MAX_BARS } from "@/lib/sourceChain";
 import type { Bar } from "@/lib/types";
+
+/** Bars refetched once a deep IG cache exists. Small enough to leave the weekly allowance alone. */
+export const IG_REFRESH_TAIL: Record<"15m" | "1h" | "1d", number> = {
+  "15m": 16,
+  "1h": 24,
+  "1d": 8,
+};
+
+export interface IgFetchPlan {
+  /** Null when the cached series is enough and IG should not be called. */
+  fetch: number | null;
+  /** True once this epic's maximum window has been requested. */
+  markProbed: boolean;
+}
+
+/**
+ * Full IG depth is requested once. Later loads refresh a short tail.
+ * A low allowance skips the deep request and, if nothing deep is cached, asks only for `want`.
+ */
+export function planIgFetch(input: {
+  timeframe: "15m" | "1h" | "1d";
+  want: number;
+  allowDeep: boolean;
+  probed: boolean;
+  cached: number;
+  fresh: boolean;
+}): IgFetchPlan {
+  const depth = IG_MAX_BARS[input.timeframe];
+  if (input.probed && input.cached > 0) {
+    if (input.fresh || !input.allowDeep) return { fetch: null, markProbed: true };
+    return { fetch: IG_REFRESH_TAIL[input.timeframe], markProbed: true };
+  }
+  const ask = Math.max(1, Math.min(input.want, depth));
+  if (input.allowDeep) return { fetch: ask, markProbed: ask >= depth };
+  return { fetch: ask, markProbed: false };
+}
 
 export interface IgQuote {
   bid?: number | null;
