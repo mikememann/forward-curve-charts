@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Bar } from "./types";
-import { archiveCursor, archivePageSize, extendedEarlier, mergeArchive, sortIgMarkets, weeklyFromDaily, windowBefore } from "./igArchive";
+import { allowanceDecision, archiveCursor, archivePageSize, extendedEarlier, mergeArchive, sortIgMarkets, weeklyFromDaily, windowBefore } from "./igArchive";
 
 function bar(day: string, close: number): Bar {
   return { time: Date.parse(`${day}T12:00:00Z`) / 1000, open: close, high: close + 2, low: close - 1, close, volume: 1 };
 }
+
+test("a fresh allowance under the reserve does not call IG again", () => {
+  const now = 1_700_000_000;
+  assert.equal(allowanceDecision(1428, now - 60, now), "stop");
+  assert.equal(allowanceDecision(1428, now - 21 * 3600, now), "probe");
+  assert.equal(allowanceDecision(8000, now - 60, now), "run");
+  assert.equal(allowanceDecision(null, 0, now), "probe");
+});
 
 test("archive budget keeps the 3000-point reserve", () => {
   assert.equal(archivePageSize(5000), 200);

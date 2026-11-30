@@ -15,6 +15,15 @@ export interface IgMarketRef {
   epic: string;
 }
 
+/** Don't probe IG again when a fresh reading is already under the reserve. Re-check after 20 hours in case the week reset. */
+export function allowanceDecision(remaining: number | null, updatedAt: number, nowSec: number): "stop" | "probe" | "run" {
+  if (remaining == null) return "probe";
+  const fresh = nowSec - updatedAt < 20 * 3600;
+  if (remaining <= IG_ARCHIVE_RESERVE && fresh) return "stop";
+  if (!fresh) return "probe";
+  return "run";
+}
+
 export function archivePageSize(remaining: number | null, reserve = IG_ARCHIVE_RESERVE, page = IG_ARCHIVE_PAGE): number {
   if (remaining == null || remaining <= reserve) return 0;
   return Math.min(page, remaining - reserve);

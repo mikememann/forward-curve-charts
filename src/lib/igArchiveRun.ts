@@ -3,6 +3,7 @@ import { readStoredJson, writeStoredJson } from "@/lib/barStore";
 import { currentAllowance, fetchIgDailyPage, igConfigured, readIgDepthCache } from "@/lib/ig";
 import type { IgAllowance } from "@/lib/igParse";
 import {
+  allowanceDecision,
   archiveCursor,
   archivePageSize,
   extendedEarlier,
@@ -153,7 +154,13 @@ export async function runIgArchive(opts?: { timeBudgetMs?: number }): Promise<Ar
   const budgetMs = opts?.timeBudgetMs ?? 45_000;
   let stopped: ArchiveRunResult["stopped"] = "complete";
 
-  if (!currentAllowance()) {
+  const known = await storedAllowance();
+  const decision = allowanceDecision(known?.remaining ?? null, known?.updatedAt ?? 0, Math.floor(Date.now() / 1000));
+  if (decision === "stop") {
+    return { ok: true, reserve: IG_ARCHIVE_RESERVE, allowance: known, spent: 0, stopped: "reserve", touched: [] };
+  }
+
+  if (decision === "probe" || !currentAllowance()) {
     try {
       const probe = await fetchIgDailyPage(markets[0].epic, { to: null, max: 1 });
       await rememberAllowance(probe.allowance);
