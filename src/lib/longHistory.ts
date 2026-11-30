@@ -15,9 +15,9 @@ import {
   type CachedHistory,
 } from "@/lib/history";
 import { currentAllowance, igConfigured, loadIgBars } from "@/lib/ig";
+import { IG_LOW_ALLOWANCE, IG_MAX_BARS } from "@/lib/sourceChain";
 import { loadContracts, loadIceSeries, pickContract } from "@/lib/ice";
 import type { MarketView } from "@/lib/marketModel";
-import { chooseFeed } from "@/lib/sourceChain";
 import { loadEuronextContinuous } from "@/lib/euronext";
 import { loadExtra } from "@/lib/extraSeries";
 import { loadSplice } from "@/lib/spliceSeries";
@@ -309,35 +309,31 @@ async function maybeIg(
 ): Promise<{ bars: Bar[]; usedIg: boolean }> {
   const market = opts.market;
   if (!market?.igEpic || opts.source === "free" || !bars.length) return { bars, usedIg: false };
-  const choice = chooseFeed({
-    chain: market.sourceChain,
-    timeframe: "1d",
-    requestedBars: 120,
-    epic: market.igEpic,
-    configured: igConfigured(),
-    allowanceRemaining: currentAllowance()?.remainingAllowance ?? null,
-    override: opts.source,
-  });
-  if (choice.feed !== "ig") {
-    if (choice.reason) warnings.push(choice.reason);
+  if (!igConfigured()) {
+    warnings.push("IG is not configured on the server, so the free series is shown.");
     return { bars, usedIg: false };
   }
+  const remaining = currentAllowance()?.remainingAllowance ?? null;
+  const low = remaining != null && remaining < IG_LOW_ALLOWANCE;
   try {
-    const loaded = await loadIgBars(market.igEpic, "1d", IG_TAIL_BARS);
+    const loaded = await loadIgBars(market.igEpic, "1d", low ? IG_TAIL_BARS : IG_MAX_BARS["1d"], { allowDeep: !low });
     if (!loaded.bars.length) {
-      warnings.push("IG returned no recent prices. The history is the free series.");
+      warnings.push("IG returned no prices. The history is the free series.");
       return { bars, usedIg: false };
     }
-    const scale = inferScale(loaded.bars, bars);
+    const scale = recentScale(loaded.bars, bars) ?? inferScale(loaded.bars, bars);
     if (scale == null) {
       warnings.push(`IG points are not a stable multiple of ${market.units}, so they are not joined. This history stays on ${freeLabel}.`);
       return { bars, usedIg: false };
     }
-    warnings.push(
-      scale === 1
-        ? "Recent daily bars are the IG mid. They match this market's units, so they replace the free print on those days."
-        : `Recent daily bars are the IG mid divided by ${scale} so they match ${market.units}. Older bars stay on ${freeLabel}.`,
-    );
+    const first = loaded.bars[0]?.time;
+    const from = first ? new Date(first * 1000).toISOString().slice(0, 10) : "the first IG bar";
+    const scaled = scale === 1 ? "" : `, divided by ${scale} to match ${market.units}`;
+    if (loaded.deep) {
+      warnings.push(`IG OHLC covers ${loaded.bars.length} sessions from ${from}${scaled}. Earlier bars are ${freeLabel} closes.`);
+    } else {
+      warnings.push(`IG allowance is low${remaining == null ? "" : ` (${remaining} left)`}, so only the last ${loaded.bars.length} IG sessions are joined${scaled}. Earlier bars stay on ${freeLabel}.`);
+    }
     return { bars: stitchByDay(bars, scaleBars(loaded.bars, scale)), usedIg: true };
   } catch (e) {
     warnings.push(`IG tail did not load (${e instanceof Error ? e.message : "request failed"}). Showing ${freeLabel}.`);

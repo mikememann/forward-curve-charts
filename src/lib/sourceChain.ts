@@ -4,17 +4,9 @@ import type { SourceChain, Timeframe } from "@/lib/types";
 export const IG_LOW_ALLOWANCE = 500;
 
 /**
- * How many IG bars the visible chart asks for.
- * A full pass of the 15 MM markets at these sizes is 15 × 120 = 1,800 points,
- * not the 7,500 of loading 300 daily and 200 hourly bars for every market.
+ * Hard cap for one epic. Auto asks for this once per epic, then refreshes a short tail.
+ * It does not repeat a 300-daily and 200-hourly load on every view.
  */
-export const IG_DEFAULT_BARS: Record<"15m" | "1h" | "1d", number> = {
-  "15m": 64,
-  "1h": 120,
-  "1d": 120,
-};
-
-/** Hard cap for one epic. Daily 300 and hourly 200 match the allowance example. */
 export const IG_MAX_BARS: Record<"15m" | "1h" | "1d", number> = {
   "15m": 100,
   "1h": 200,
@@ -73,7 +65,8 @@ export function chooseFeed(input: ChooseInput): ChooseResult {
     return { feed: "free", igBars: 0, reason: `IG historical allowance is ${input.allowanceRemaining}, under ${IG_LOW_ALLOWANCE}. Showing the free series.` };
   }
   const key = input.timeframe === "15m" || input.timeframe === "1h" || input.timeframe === "1d" ? input.timeframe : "1d";
-  const igBars = Math.min(input.override === "ig" ? input.requestedBars : IG_DEFAULT_BARS[key], IG_MAX_BARS[key]);
+  const cap = IG_MAX_BARS[key];
+  const igBars = Math.min(input.override === "ig" ? input.requestedBars : cap, cap);
   return { feed: "ig", igBars: Math.max(20, igBars), reason: null };
 }
 

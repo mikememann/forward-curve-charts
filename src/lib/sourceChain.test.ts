@@ -14,7 +14,7 @@ const base = {
 test("short candles prefer IG and a long daily or weekly view stays on the free source", () => {
   assert.equal(chooseFeed({ ...base, timeframe: "1d", requestedBars: 120 }).feed, "ig");
   assert.equal(chooseFeed({ ...base, timeframe: "1h", requestedBars: 1800 }).feed, "ig");
-  assert.equal(chooseFeed({ ...base, timeframe: "1h", requestedBars: 1800 }).igBars, 120);
+  assert.equal(chooseFeed({ ...base, timeframe: "1h", requestedBars: 1800 }).igBars, 200);
   assert.equal(chooseFeed({ ...base, timeframe: "1d", requestedBars: 800 }).feed, "free");
   assert.equal(chooseFeed({ ...base, timeframe: "1w", requestedBars: 520 }).feed, "free");
 });
