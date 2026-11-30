@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { historyFromCache, inferScale, recentScale, scaleBars, stitchByDay } from "./history";
+import { barIsFlat, historyFromCache, inferScale, recentScale, scaleBars, seriesIsCloseOnly, stitchByDay } from "./history";
 import type { Bar } from "./types";
 
 function bar(day: string, close: number): Bar {
@@ -29,6 +29,16 @@ test("IG scale snaps to 100 or 10000 and rejects a moving ratio", () => {
   const flat = days(5, 50, (i) => 90 + i);
   assert.equal(inferScale(drifted, flat), null);
   assert.equal(recentScale(drifted, flat), 1);
+});
+
+test("a close-only series is every bar with no range, and one wick keeps it from that", () => {
+  const closes = days(1, 3, (i) => 100 + i).map((b) => ({ ...b, open: b.close, high: b.close, low: b.close }));
+  assert.equal(seriesIsCloseOnly(closes), true);
+  assert.equal(barIsFlat(closes[0]), true);
+  const mixed = [...closes];
+  mixed[2] = { ...mixed[2], high: mixed[2].close + 4, low: mixed[2].close - 2 };
+  assert.equal(seriesIsCloseOnly(mixed), false);
+  assert.equal(barIsFlat(mixed[2]), false);
 });
 
 test("stitch keeps the overlay on a shared day and accepts a parsed or string cache", () => {

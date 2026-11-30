@@ -159,8 +159,24 @@ export function PriceChart(props: Props) {
 
     const decimals = props.payload.pence ? 2 : guessDecimals(props.payload);
     const priceFormat = { type: "price" as const, precision: decimals, minMove: 10 ** -decimals };
+    const flat = (b: EnrichedBar) => b.open === b.high && b.high === b.low && b.low === b.close;
+    const closeOnly = bars.every(flat);
+    const ranged = bars.filter((b) => !flat(b));
+    const asLine = props.chartType === "line" || closeOnly;
+    const ohlcOf = (rows: EnrichedBar[]) => rows.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close }));
     let main: ISeriesApi<SeriesType>;
-    if (props.chartType === "line") {
+    if (!asLine && ranged.length !== bars.length) {
+      const closes = chart.addSeries(LineSeries, {
+        color: "#90a4ae",
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        priceFormat,
+      });
+      closes.setData(bars.map((b) => ({ time: b.time as UTCTimestamp, value: b.close })));
+      extraRef.current.push(closes);
+    }
+    if (asLine) {
       main = chart.addSeries(LineSeries, { color: "#e6e6e6", lineWidth: 2, priceFormat });
       main.setData(bars.map((b) => ({ time: b.time as UTCTimestamp, value: b.close })));
     } else if (props.chartType === "ohlc") {
@@ -170,7 +186,7 @@ export function PriceChart(props: Props) {
         thinBars: false,
         priceFormat,
       });
-      main.setData(bars.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })));
+      main.setData(ohlcOf(ranged));
     } else {
       main = chart.addSeries(CandlestickSeries, {
         upColor: UP,
@@ -181,7 +197,7 @@ export function PriceChart(props: Props) {
         wickDownColor: DN,
         priceFormat,
       });
-      main.setData(bars.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close })));
+      main.setData(ohlcOf(ranged));
     }
     seriesRef.current = main;
 

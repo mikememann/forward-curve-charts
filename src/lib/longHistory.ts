@@ -3,11 +3,13 @@ import { bucket } from "@/lib/aggregate";
 import { readStoredJson, writeStoredJson } from "@/lib/barStore";
 import { DataError } from "@/lib/errors";
 import {
+  CLOSE_ONLY_NOTE,
   historyFromCache,
   IG_TAIL_BARS,
   inferScale,
   recentScale,
   scaleBars,
+  seriesIsCloseOnly,
   stitchByDay,
   yearsBack,
   type CachedHistory,
@@ -85,7 +87,8 @@ export async function buildDailyHistory(opts: {
     );
   }
 
-  const key = `hist:3:${market?.id ?? opts.ticker}:${opts.strip || "front"}:${opts.ticker}:1d`;
+  // Free bars only. The IG tail is applied after the read, so Auto, Free and IG do not share one baked series.
+  const key = `hist:4:${market?.id ?? opts.ticker}:${opts.strip || "front"}:${opts.ticker}:1d`;
   const now = Math.floor(Date.now() / 1000);
   const cached = historyFromCache(await readStoredJson(key));
   let bars: Bar[];
@@ -114,10 +117,8 @@ export async function buildDailyHistory(opts: {
       bars = extended.bars;
       continuousNote = extended.note;
     }
-    const joined = await maybeIg(opts, bars, warnings, free.label);
-    bars = joined.bars;
     freeLabel = free.label;
-    sourceLabel = joined.usedIg ? `${freeLabel} + IG` : freeLabel;
+    sourceLabel = freeLabel;
     exchangeName = free.exchangeName ?? exchangeName;
     currency = free.currency ?? currency;
     shortName = free.shortName ?? shortName;
@@ -143,6 +144,14 @@ export async function buildDailyHistory(opts: {
     if (bars.length) await writeStoredJson(key, blob);
   }
 
+  if (opts.source !== "free") {
+    const joined = await maybeIg(opts, bars, warnings, freeLabel);
+    bars = joined.bars;
+    if (joined.usedIg) sourceLabel = `${freeLabel} + IG`;
+  }
+  const closeOnly = seriesIsCloseOnly(bars);
+  if (closeOnly && !warnings.includes(CLOSE_ONLY_NOTE)) warnings.push(CLOSE_ONLY_NOTE);
+
   const ice = await iceMeta(market, opts.strip);
   const last = bars[bars.length - 1];
   return {
@@ -158,7 +167,7 @@ export async function buildDailyHistory(opts: {
     contractLabel: ice?.contractLabel ?? null,
     iceContracts: ice?.contracts ?? null,
     iceStrip: ice?.strip ?? null,
-    closeOnly: false,
+    closeOnly,
     infoNote,
     splice,
   };
