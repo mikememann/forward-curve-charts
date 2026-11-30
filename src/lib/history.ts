@@ -59,6 +59,17 @@ export function recentScale(primary: Bar[], other: Bar[]): number | null {
   return inferScale(tail, other);
 }
 
+/** A close-only print has no traded range. A real doji still has a high or a low away from the close. */
+export function barIsFlat(bar: { open: number; high: number; low: number; close: number }): boolean {
+  return bar.open === bar.high && bar.high === bar.low && bar.low === bar.close;
+}
+
+export function seriesIsCloseOnly(bars: Array<{ open: number; high: number; low: number; close: number }>): boolean {
+  return bars.length > 0 && bars.every(barIsFlat);
+}
+
+export const CLOSE_ONLY_NOTE = "Closes only, so candles and OHLC bars are drawn as a line.";
+
 /** Divide OHLC by the IG/free factor so both series share the free unit. */
 export function scaleBars(bars: Bar[], divisor: number): Bar[] {
   if (divisor === 1) return bars;

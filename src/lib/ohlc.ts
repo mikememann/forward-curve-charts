@@ -4,7 +4,7 @@ import { loadExternal } from "@/lib/sources";
 import { delayNoteFor, findMarketByTicker, type MarketView } from "@/lib/marketModel";
 import { bucket } from "@/lib/aggregate";
 import { bucketBars } from "@/lib/bucket";
-import { HISTORY_BARS_1D, HISTORY_BARS_1W } from "@/lib/history";
+import { HISTORY_BARS_1D, HISTORY_BARS_1W, seriesIsCloseOnly, CLOSE_ONLY_NOTE } from "@/lib/history";
 import { buildDailyHistory } from "@/lib/longHistory";
 import { resolveContract } from "@/lib/contracts";
 import { currentAllowance, igConfigured, loadIgBars } from "@/lib/ig";
@@ -63,10 +63,17 @@ export async function loadOhlc(opts: {
     if (market?.sourceKind === "splice" && (timeframe === "15m" || timeframe === "1h")) {
       warnings.push("No intraday prints for this series. Showing the monthly steps and the later weekly or daily bars.");
     }
+    let dailySource = opts.source ?? "auto";
+    if ((timeframe === "1d" || timeframe === "1w") && dailySource === "ig" && market?.igEpic) {
+      const ig = await explicitIgDaily(market, timeframe);
+      if (ig.body) return ig.body;
+      warnings.push(ig.failure);
+      dailySource = "free";
+    }
     const built = await buildDailyHistory({
       market,
       ticker,
-      source: opts.source ?? "auto",
+      source: dailySource === "ig" ? "free" : dailySource,
       strip: opts.strip ?? null,
     });
     if (!built.bars.length) throw new DataError(`No daily bars for ${ticker || market?.name || "this market"}`, ticker);
@@ -248,7 +255,7 @@ export async function loadOhlc(opts: {
 async function loadIceOhlc(market: MarketView, timeframe: Timeframe, want: number, strip: string | null): Promise<OhlcResponse> {
   const loaded = await loadIceSeries(market.ice!, timeframe, strip);
   const warnings = [...loaded.warnings];
-  const enriched = enrich(loaded.bars, { closeOnly: loaded.closeOnly });
+  const enriched = enrich(loaded.bars, { closeOnly: seriesIsCloseOnly(loaded.bars) });
   const dailyCloses = loaded.dailyCloses.map((b) => b.close);
   const sma200Daily = lastSma(dailyCloses, 200);
   if (sma200Daily == null) warnings.push(`200-day SMA unavailable: ${dailyCloses.length} daily closes (200 required).`);
@@ -318,6 +325,61 @@ function fallbackView(market: MarketView): MarketView {
   };
 }
 
+const IG_POINTS_NOTE = "IG price (IG points). This is how the spread-bet market is quoted. It is not a conversion of the free-data chart, and the two are not stitched together.";
+
+/** Explicit IG daily history. Weekly bars are aggregated from those daily OHLC prints. */
+async function explicitIgDaily(market: MarketView, timeframe: Timeframe): Promise<{ body: OhlcResponse } | { body: null; failure: string }> {
+  const choice = chooseFeed({
+    chain: market.sourceChain,
+    timeframe: "1d",
+    requestedBars: 300,
+    epic: market.igEpic,
+    configured: igConfigured(),
+    allowanceRemaining: currentAllowance()?.remainingAllowance ?? null,
+    override: "ig",
+  });
+  if (choice.feed !== "ig") {
+    return { body: null, failure: choice.reason ?? "IG was not used. Showing the free series instead." };
+  }
+  try {
+    const loaded = await loadIgBars(market.igEpic!, "1d", choice.igBars);
+    if (!loaded.bars.length) return { body: null, failure: "IG returned no prices. Showing the free series instead." };
+    const series = timeframe === "1w" ? bucket(loaded.bars, "1w") : loaded.bars;
+    const igWarnings = [
+      `IG daily history is the last ${loaded.bars.length} sessions, capped at ${choice.igBars}. The long free file is not attached.`,
+    ];
+    if (timeframe === "1w") igWarnings.push("Each week is the open, high, low and close of those IG daily bars.");
+    const sma200Daily = lastSma(loaded.bars.map((b) => b.close), 200);
+    if (sma200Daily == null) igWarnings.push(`200-day SMA unavailable: ${loaded.bars.length} IG daily bars (200 required).`);
+    const body = pack(enrich(series), {
+      currency: null,
+      shortName: market.igEpic,
+      exchangeName: "IG",
+      instrumentType: null,
+      regularMarketPrice: series.at(-1)?.close ?? null,
+    }, {
+      ticker: market.igEpic!,
+      timeframe,
+      market,
+      sma200Daily,
+      warnings: igWarnings,
+      quoteTime: series.at(-1)?.time ?? null,
+      sourceLabel: "IG Markets",
+      units: "IG points",
+      infoNote: IG_POINTS_NOTE,
+      delayNote: "IG historical prices from a spread-bet account. Read-only.",
+      priceSource: "ig",
+    });
+    body.igAllowance = loaded.allowance
+      ? { remaining: loaded.allowance.remainingAllowance, total: loaded.allowance.totalAllowance, expirySeconds: loaded.allowance.allowanceExpiry }
+      : null;
+    return { body };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "request failed";
+    return { body: null, failure: `IG did not load (${message}). Showing the free series instead.` };
+  }
+}
+
 function pack(
   bars: OhlcResponse["bars"],
   meta: { currency: string | null; shortName: string | null; exchangeName: string | null; instrumentType: string | null; regularMarketPrice: number | null },
@@ -336,6 +398,7 @@ function pack(
     contractLabel?: string | null;
   },
 ): OhlcResponse {
+  if (seriesIsCloseOnly(bars) && !ctx.warnings.includes(CLOSE_ONLY_NOTE)) ctx.warnings.push(CLOSE_ONLY_NOTE);
   const last = bars[bars.length - 1];
   const lastBarUnix = last?.time ?? null;
   const stale = Boolean(ctx.priceSource !== "ig" && ctx.market?.hideStale && isStaleQuote(lastBarUnix));
