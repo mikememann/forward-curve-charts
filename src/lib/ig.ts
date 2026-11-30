@@ -173,6 +173,7 @@ async function readPricePage(epic: string, params: URLSearchParams): Promise<{ b
   if (!res.ok) throw new Error(`IG prices failed (${res.status}) for ${epic}.`);
   const body = (await res.json()) as IgPricesBody;
   const parsed = parseIgPrices(body);
+  if (parsed.allowance) allowance = parsed.allowance;
   return { bars: parsed.bars, allowance: parsed.allowance, page: body.metadata?.pageData };
 }
 
