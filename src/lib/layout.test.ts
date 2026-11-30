@@ -28,6 +28,16 @@ test("layout round-trips through the query string", () => {
   assert.equal(again?.panes[2].seriesMode, "continuous");
 });
 
+test("a view range survives the query string and older panes stay unset", () => {
+  const desk = singleLayout("cocoa", "1d");
+  desk.panes[0].range = "1Y";
+  const again = decodeLayout(encodeLayout(desk));
+  assert.equal(again?.panes[0].range, "1Y");
+  const legacy = decodeLayout("?layout=1&i=0&panes=brent.1d.c.h.k.0.7f.front.a");
+  assert.equal(legacy?.panes[0].range, null);
+  assert.equal(legacy?.panes[0].marketId, "brent");
+});
+
 test("growing from one chart applies the preset; shrinking keeps the panes", () => {
   const one = singleLayout("nvda", "15m");
   const four = setLayoutCount(one, 4);
