@@ -23,7 +23,7 @@ export function readWatchOrder(raw: string | null): WatchOrder | null {
   }
 }
 
-/** Saved ids stay in that order. Ids that were not saved are appended, so new markets land at the end. */
+/** Saved ids stay in that order. Ids that were not saved are appended, so new markets land at the end. Removed ids drop out. */
 export function orderedIds(current: string[], saved: string[] | undefined): string[] {
   if (!saved?.length) return current;
   const known = new Set(current);
@@ -40,6 +40,24 @@ export function reorderList(list: string[], fromId: string, toId: string): strin
   const [item] = next.splice(from, 1);
   next.splice(to, 0, item);
   return next;
+}
+
+/** Apply a saved id order to rows. The key is the IG epic for the IG block. New keys append, and keys no longer present are left out. */
+export function orderByKey<T>(rows: T[], key: (row: T) => string, saved: string[] | undefined): T[] {
+  const ids = orderedIds(rows.map(key), saved);
+  const pool = rows.map((row, index) => ({ row, index, id: key(row) }));
+  const used = new Set<number>();
+  const picked: T[] = [];
+  for (const id of ids) {
+    const found = pool.find((item) => item.id === id && !used.has(item.index));
+    if (!found) continue;
+    used.add(found.index);
+    picked.push(found.row);
+  }
+  for (const item of pool) {
+    if (!used.has(item.index)) picked.push(item.row);
+  }
+  return picked;
 }
 
 export function moveBy(list: string[], id: string, delta: -1 | 1): string[] {
