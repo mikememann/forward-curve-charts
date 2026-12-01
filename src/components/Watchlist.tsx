@@ -6,7 +6,8 @@ import { formatAge } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 import type { MarketView } from "@/lib/marketModel";
 import { watchlistMatches } from "@/lib/watchlistFilter";
-import { useEffect, useState } from "react";
+import { IG_GROUP, WATCH_ORDER_KEY, moveBy, orderedIds, readWatchOrder, reorderList, type WatchOrder } from "@/lib/watchOrder";
+import { useEffect, useRef, useState } from "react";
 
 export interface CustomSymbol {
   ticker: string;
@@ -106,22 +107,116 @@ export function Watchlist(props: Props) {
 
   const [spreadName, setSpreadName] = useState("");
   const [spreadFormula, setSpreadFormula] = useState("");
-  const groups = [...GROUPS, "Custom"] as const;
+  const [order, setOrder] = useState<WatchOrder | null>(null);
+  const [orderReady, setOrderReady] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const dragRef = useRef<{ kind: "group" | "item"; group: string; id: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  function clearDrag() {
+    dragRef.current = null;
+    setOver(null);
+  }
+  const baseGroups = [IG_GROUP, ...GROUPS, "Custom"];
   const filtering = filter.trim().length > 0;
+  const sorting = !filtering;
+
+  useEffect(() => {
+    setOrder(readWatchOrder(localStorage.getItem(WATCH_ORDER_KEY)));
+    setOrderReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!orderReady) return;
+    if (!order) localStorage.removeItem(WATCH_ORDER_KEY);
+    else localStorage.setItem(WATCH_ORDER_KEY, JSON.stringify(order));
+  }, [order, orderReady]);
+
+  useEffect(() => {
+    if (filtering) setEditing(false);
+  }, [filtering]);
+
+  function commit(next: WatchOrder) {
+    setOrder(next);
+  }
+
+  function groupIds() {
+    return orderedIds(baseGroups, order?.groups);
+  }
+
+  function itemIds(group: string, ids: string[]) {
+    return orderedIds(ids, order?.items[group]);
+  }
+
+  function saveItems(group: string, ids: string[]) {
+    commit({ groups: groupIds(), items: { ...(order?.items ?? {}), [group]: ids } });
+  }
+
+  function saveGroups(ids: string[]) {
+    commit({ groups: ids, items: order?.items ?? {} });
+  }
   const igShown = igRows.filter((row) => watchlistMatches(filter, [row.name, row.sub, row.id, "IG"]));
-  const groupBlocks = groups.map((group) => {
-    const rows = group === "Custom"
-      ? props.custom
-          .filter((c) => watchlistMatches(filter, [c.name, c.ticker, group]))
-          .map((c) => ({ id: `custom:${c.ticker}`, name: c.name, sub: c.ticker, removable: c.ticker, exactness: null as string | null }))
-      : props.markets.filter((m) => (m.group === group || m.alsoIn === group) && watchlistMatches(filter, [m.name, m.ticker, m.continuous, m.contractTicker, m.contractLabel, m.ric, group])).map((m) => {
-          const quote = props.quotes[m.id];
-          const sub = quote?.contractLabel || (m.preferContinuous ? m.ticker : m.contractLabel ?? m.ticker);
-          return { id: m.id, name: m.name, sub, removable: null as string | null, exactness: m.exactness };
-        });
-    const missing = props.unavailable.filter((u) => u.group === group && watchlistMatches(filter, [u.name, u.ric, u.group]));
-    if (!rows.length && !missing.length) return null;
-    return { group, rows, missing };
+
+  type ListRow = {
+    id: string;
+    name: string;
+    sub: string;
+    removable: string | null;
+    exactness: string | null;
+    unavailable: boolean;
+    reason: string;
+    ric: string | null;
+  };
+
+  function rowsFor(group: string): ListRow[] {
+    if (group === "Custom") {
+      return props.custom.map((c) => ({
+        id: `custom:${c.ticker}`,
+        name: c.name,
+        sub: c.ticker,
+        removable: c.ticker,
+        exactness: null,
+        unavailable: false,
+        reason: "",
+        ric: null,
+      }));
+    }
+    const markets = props.markets.filter((m) => m.group === group || m.alsoIn === group).map((m) => {
+      const quote = props.quotes[m.id];
+      const sub = quote?.contractLabel || (m.preferContinuous ? m.ticker : m.contractLabel ?? m.ticker);
+      return { id: m.id, name: m.name, sub, removable: null as string | null, exactness: m.exactness, unavailable: false, reason: "", ric: m.ric };
+    });
+    const missing = props.unavailable.filter((u) => u.group === group).map((u) => ({
+      id: u.id,
+      name: u.name,
+      sub: u.ric ?? "no free feed",
+      removable: null,
+      exactness: null,
+      unavailable: true,
+      reason: u.reason,
+      ric: u.ric ?? null,
+    }));
+    return [...markets, ...missing];
+  }
+
+  function rowVisible(group: string, row: ListRow) {
+    if (!filtering) return true;
+    if (row.unavailable) return watchlistMatches(filter, [row.name, row.ric, group]);
+    const market = props.markets.find((m) => m.id === row.id);
+    if (market) return watchlistMatches(filter, [market.name, market.ticker, market.continuous, market.contractTicker, market.contractLabel, market.ric, group]);
+    return watchlistMatches(filter, [row.name, row.sub, group]);
+  }
+
+  const groupBlocks = groupIds().map((group) => {
+    if (group === IG_GROUP) return { group, ig: true as const, rows: [] as ListRow[], ids: [] as string[] };
+    const all = rowsFor(group);
+    const byId = new Map(all.map((row) => [row.id, row]));
+    const ordered = itemIds(group, all.map((row) => row.id)).flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [row] : [];
+    });
+    const rows = ordered.filter((row) => rowVisible(group, row));
+    if (!rows.length) return null;
+    return { group, ig: false as const, rows, ids: ordered.map((row) => row.id) };
   }).filter((block) => block != null);
 
   return (
@@ -151,25 +246,72 @@ export function Watchlist(props: Props) {
           <button type="button" className="wl-filter-x" aria-label="Clear filter" onClick={() => setFilter("")}>×</button>
         )}
       </div>
-      <div className="wl-scroll">
-        {(!filtering || igShown.length > 0) && (
-        <section>
-          <h3>IG · MM</h3>
-          {!filtering && igNote && <p className="wl-sub" style={{ padding: "6px 12px" }}>{igNote}</p>}
-          {igShown.map((row) => (
-            <button key={row.sub} className={`wl-row ${props.selectedId === row.id ? "active" : ""}`} type="button" onClick={() => { if (!row.id.includes(".")) props.onSelect(row.id); }}>
-              <span className="wl-name"><span>{row.name}</span><i className="flag exact">IG</i></span>
-              <span className="wl-sub">{row.sub}</span>
-              <span className="wl-px">{row.bid == null ? "n/a" : formatPrice(row.bid, 1)}</span>
-              <span className="wl-chg">{row.offer == null ? "" : formatPrice(row.offer, 1)}</span>
-            </button>
-          ))}
-        </section>
-        )}
-        {groupBlocks.map(({ group, rows, missing }) => {
+      <div className={`wl-order-bar ${editing ? "on" : ""}`}>
+        <button type="button" className="wl-edit-only" disabled={filtering} onClick={() => setEditing((value) => !value)}>{editing ? "Done" : "Edit order"}</button>
+        <button type="button" onClick={() => setOrder(null)}>Reset order</button>
+        {filtering && <span className="wl-sub">Clear the filter to reorder.</span>}
+      </div>
+      <div className={`wl-scroll ${editing ? "wl-editing" : ""}`}>
+        {groupBlocks.map((block) => {
+          if (block.ig) {
+            if (filtering && !igShown.length) return null;
+            return (
+              <section
+                key={block.group}
+                className={over === block.group ? "drop" : ""}
+                onDragOver={(e) => { if (sorting && dragRef.current?.kind === "group") { e.preventDefault(); setOver(block.group); } }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const current = dragRef.current;
+                  if (sorting && current?.kind === "group") saveGroups(reorderList(groupIds(), current.id, block.group));
+                  clearDrag();
+                }}
+              >
+                <div className="wl-head">
+                  {sorting && <span className="wl-handle" draggable aria-label="Drag group" onDragStart={(e) => { e.dataTransfer.setData("text/plain", block.group); dragRef.current = { kind: "group", group: block.group, id: block.group }; }} onDragEnd={clearDrag}>⋮⋮</span>}
+                  <h3>{block.group}</h3>
+                  {editing && sorting && (
+                    <span className="wl-nudges">
+                      <button type="button" aria-label="Move group up" onClick={() => saveGroups(moveBy(groupIds(), block.group, -1))}>↑</button>
+                      <button type="button" aria-label="Move group down" onClick={() => saveGroups(moveBy(groupIds(), block.group, 1))}>↓</button>
+                    </span>
+                  )}
+                </div>
+                {!filtering && igNote && <p className="wl-sub" style={{ padding: "6px 12px" }}>{igNote}</p>}
+                {igShown.map((row) => (
+                  <button key={row.sub} className={`wl-row ${props.selectedId === row.id ? "active" : ""}`} type="button" onClick={() => { if (!row.id.includes(".")) props.onSelect(row.id); }}>
+                    <span className="wl-name"><span>{row.name}</span><i className="flag exact">IG</i></span>
+                    <span className="wl-sub">{row.sub}</span>
+                    <span className="wl-px">{row.bid == null ? "n/a" : formatPrice(row.bid, 1)}</span>
+                    <span className="wl-chg">{row.offer == null ? "" : formatPrice(row.offer, 1)}</span>
+                  </button>
+                ))}
+              </section>
+            );
+          }
+          const { group, rows, ids } = block;
           return (
-            <section key={group}>
-              <h3>{group}</h3>
+            <section
+              key={group}
+              className={over === group ? "drop" : ""}
+              onDragOver={(e) => { if (sorting && dragRef.current?.kind === "group") { e.preventDefault(); setOver(group); } }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const current = dragRef.current;
+                if (sorting && current?.kind === "group") saveGroups(reorderList(groupIds(), current.id, group));
+                clearDrag();
+              }}
+            >
+              <div className="wl-head">
+                {sorting && <span className="wl-handle" draggable aria-label="Drag group" onDragStart={(e) => { e.dataTransfer.setData("text/plain", group); dragRef.current = { kind: "group", group, id: group }; }} onDragEnd={clearDrag}>⋮⋮</span>}
+                <h3>{group}</h3>
+                {editing && sorting && (
+                  <span className="wl-nudges">
+                    <button type="button" aria-label="Move group up" onClick={() => saveGroups(moveBy(groupIds(), group, -1))}>↑</button>
+                    <button type="button" aria-label="Move group down" onClick={() => saveGroups(moveBy(groupIds(), group, 1))}>↓</button>
+                  </span>
+                )}
+              </div>
               {rows.map((row) => {
                 const quote = props.quotes[row.id];
                 const active = props.selectedId === row.id;
@@ -177,22 +319,72 @@ export function Watchlist(props: Props) {
                 const down = (quote?.change ?? 0) < 0;
                 const age = quote?.asOfUnix != null ? formatAge(props.now / 1000 - quote.asOfUnix) : null;
                 return (
-                  <button key={row.id} className={`wl-row ${active ? "active" : ""}`} onClick={() => props.onSelect(row.id)}>
+                  <div
+                    key={row.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={row.name}
+                    className={`wl-row ${sorting ? "has-handle" : ""} ${row.unavailable ? "unavailable" : ""} ${active ? "active" : ""} ${over === `${group}:${row.id}` ? "drop" : ""}`}
+                    onClick={() => props.onSelect(row.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        props.onSelect(row.id);
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      const current = dragRef.current;
+                      if (sorting && current?.kind === "item" && current.group === group) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setOver(`${group}:${row.id}`);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const current = dragRef.current;
+                      if (sorting && current?.kind === "item" && current.group === group) saveItems(group, reorderList(ids, current.id, row.id));
+                      clearDrag();
+                    }}
+                  >
+                    {sorting && (
+                      <span
+                        className="wl-handle"
+                        draggable
+                        aria-label={`Drag ${row.name}`}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        onDragStart={(e) => {
+                          e.stopPropagation();
+                          e.dataTransfer.setData("text/plain", row.id);
+                          dragRef.current = { kind: "item", group, id: row.id };
+                        }}
+                        onDragEnd={clearDrag}
+                      >⋮⋮</span>
+                    )}
                     <span className="wl-name">
                       <span>{row.name}</span>
+                      {row.unavailable && <i className="stale">unavailable</i>}
                       {row.exactness && <i className={`flag ${row.exactness === "near-exact" ? "near" : row.exactness}`}>{row.exactness}</i>}
                       {quote?.proxy && !row.exactness && <i className="proxy">proxy</i>}
                       {quote?.stale && <i className="stale">stale</i>}
+                      {editing && sorting && (
+                        <span className="wl-nudges">
+                          <button type="button" aria-label={`Move ${row.name} up`} onClick={(e) => { e.stopPropagation(); saveItems(group, moveBy(ids, row.id, -1)); }}>↑</button>
+                          <button type="button" aria-label={`Move ${row.name} down`} onClick={(e) => { e.stopPropagation(); saveItems(group, moveBy(ids, row.id, 1)); }}>↓</button>
+                        </span>
+                      )}
                     </span>
                     <span className="wl-sub">{row.sub}{quote?.units ? ` · ${quote.units}` : ""}</span>
                     <span className="wl-px">
-                      {quote?.error ? "—" : quote?.stale || quote?.last == null ? "n/a" : formatPrice(quote.last, quote.decimals)}
+                      {row.unavailable ? "—" : quote?.error ? "—" : quote?.stale || quote?.last == null ? "n/a" : formatPrice(quote.last, quote.decimals)}
                     </span>
                     <span className={`wl-chg ${up ? "up" : ""} ${down ? "down" : ""}`}>
-                      {quote?.error ? "error" : quote?.stale ? `last ${quote.lastUpdatedLabel ?? ""}` : quote ? `${formatChange(quote.change, quote.decimals)}  ${formatPct(quote.changePct)}` : "…"}
+                      {row.unavailable ? "" : quote?.error ? "error" : quote?.stale ? `last ${quote.lastUpdatedLabel ?? ""}` : quote ? `${formatChange(quote.change, quote.decimals)}  ${formatPct(quote.changePct)}` : "…"}
                     </span>
                     <span className="wl-age">
-                      {quote?.error ? quote.error : quote?.stale ? "not a current price" : quote?.changeBasis === "22:00 UK" ? `vs 22:00 UK · ${age ?? ""}` : age ?? ""}
+                      {row.unavailable ? row.reason : quote?.error ? quote.error : quote?.stale ? "not a current price" : quote?.changeBasis === "22:00 UK" ? `vs 22:00 UK · ${age ?? ""}` : age ?? ""}
                     </span>
                     {row.removable && (
                       <span
@@ -206,21 +398,13 @@ export function Watchlist(props: Props) {
                         remove
                       </span>
                     )}
-                  </button>
+                  </div>
                 );
               })}
-              {missing.map((row) => (
-                <button key={row.id} className={`wl-row unavailable ${props.selectedId === row.id ? "active" : ""}`} onClick={() => props.onSelect(row.id)}>
-                  <span className="wl-name"><span>{row.name}</span><i className="stale">unavailable</i></span>
-                  <span className="wl-sub">{row.ric ?? "no free feed"}</span>
-                  <span className="wl-px">—</span>
-                  <span className="wl-age">{row.reason}</span>
-                </button>
-              ))}
             </section>
           );
         })}
-        {filtering && igShown.length === 0 && groupBlocks.length === 0 && <p className="wl-empty">No markets match.</p>}
+        {filtering && igShown.length === 0 && groupBlocks.every((block) => block.ig) && <p className="wl-empty">No markets match.</p>}
       </div>
       <section className="spread-box">
         <h3>Custom spreads</h3>
