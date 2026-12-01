@@ -46,7 +46,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .wl-nudges { display: none; gap: 2px; margin-left: auto; }
 .wl-editing .wl-nudges { display: inline-flex; }
 .wl-nudges button { border: 1px solid var(--line); padding: 0 5px; font-size: 11px; line-height: 1.4; }
-.wl-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name px" "sub chg" "age age"; width: 100%; text-align: left; padding: 7px 8px; border-radius: 6px; gap: 0 8px; }
+.wl-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name px" "sub chg" "age age"; width: 100%; text-align: left; padding: 7px 8px; border-radius: 6px; gap: 0 8px; cursor: pointer; }
+.wl-row:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
 .wl-row.has-handle { grid-template-columns: 16px 1fr auto; grid-template-areas: "handle name px" "handle sub chg" "handle age age"; }
 .wl-row .wl-handle { grid-area: handle; align-self: center; }
 .wl-row.drop { outline: 1px dashed var(--amber); }

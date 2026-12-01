@@ -6,7 +6,7 @@ import { formatAge } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 import type { MarketView } from "@/lib/marketModel";
 import { watchlistMatches } from "@/lib/watchlistFilter";
-import { IG_GROUP, WATCH_ORDER_KEY, moveBy, orderedIds, readWatchOrder, reorderList, type WatchOrder } from "@/lib/watchOrder";
+import { IG_GROUP, WATCH_ORDER_KEY, moveBy, orderByKey, orderedIds, readWatchOrder, reorderList, type WatchOrder } from "@/lib/watchOrder";
 import { useEffect, useRef, useState } from "react";
 
 export interface CustomSymbol {
@@ -35,7 +35,7 @@ export function Watchlist(props: Props) {
   const [hits, setHits] = useState<{ symbol: string; name: string; type: string; exchange: string }[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [igNote, setIgNote] = useState<string | null>(null);
-  const [igRows, setIgRows] = useState<{ id: string; name: string; sub: string; bid: number | null; offer: number | null }[]>([]);
+  const [igRows, setIgRows] = useState<{ epic: string; id: string; name: string; sub: string; bid: number | null; offer: number | null }[]>([]);
 
   useEffect(() => {
     let stop = false;
@@ -57,6 +57,7 @@ export function Watchlist(props: Props) {
         setIgRows((body.markets ?? []).map((row) => {
           const known = props.markets.find((m) => m.igEpic === row.epic || m.igEpicAlt === row.epic);
           return {
+            epic: row.epic,
             id: known?.id ?? row.epic,
             name: known?.name ?? row.name,
             sub: row.expiry ? `${row.epic} · ${row.expiry}` : row.epic,
@@ -154,7 +155,9 @@ export function Watchlist(props: Props) {
   function saveGroups(ids: string[]) {
     commit({ groups: ids, items: order?.items ?? {} });
   }
-  const igShown = igRows.filter((row) => watchlistMatches(filter, [row.name, row.sub, row.id, "IG"]));
+  const igOrdered = orderByKey(igRows, (row) => row.epic, order?.items[IG_GROUP]);
+  const igIds = igOrdered.map((row) => row.epic);
+  const igShown = igOrdered.filter((row) => watchlistMatches(filter, [row.name, row.sub, row.epic, row.id, "IG"]));
 
   type ListRow = {
     id: string;
@@ -279,12 +282,64 @@ export function Watchlist(props: Props) {
                 </div>
                 {!filtering && igNote && <p className="wl-sub" style={{ padding: "6px 12px" }}>{igNote}</p>}
                 {igShown.map((row) => (
-                  <button key={row.sub} className={`wl-row ${props.selectedId === row.id ? "active" : ""}`} type="button" onClick={() => { if (!row.id.includes(".")) props.onSelect(row.id); }}>
-                    <span className="wl-name"><span>{row.name}</span><i className="flag exact">IG</i></span>
+                  <div
+                    key={row.epic}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={row.name}
+                    className={`wl-row ${sorting ? "has-handle" : ""} ${props.selectedId === row.id ? "active" : ""} ${over === `${IG_GROUP}:${row.epic}` ? "drop" : ""}`}
+                    onClick={() => { if (!row.id.includes(".")) props.onSelect(row.id); }}
+                    onKeyDown={(e) => {
+                      if ((e.key === "Enter" || e.key === " ") && !row.id.includes(".")) {
+                        e.preventDefault();
+                        props.onSelect(row.id);
+                      }
+                    }}
+                    onDragOver={(e) => {
+                      const current = dragRef.current;
+                      if (sorting && current?.kind === "item" && current.group === IG_GROUP) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setOver(`${IG_GROUP}:${row.epic}`);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const current = dragRef.current;
+                      if (sorting && current?.kind === "item" && current.group === IG_GROUP) saveItems(IG_GROUP, reorderList(igIds, current.id, row.epic));
+                      clearDrag();
+                    }}
+                  >
+                    {sorting && (
+                      <span
+                        className="wl-handle"
+                        draggable
+                        aria-label={`Drag ${row.name}`}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        onDragStart={(e) => {
+                          e.stopPropagation();
+                          e.dataTransfer.setData("text/plain", row.epic);
+                          dragRef.current = { kind: "item", group: IG_GROUP, id: row.epic };
+                        }}
+                        onDragEnd={clearDrag}
+                      >⋮⋮</span>
+                    )}
+                    <span className="wl-name">
+                      <span>{row.name}</span>
+                      <i className="flag exact">IG</i>
+                      {editing && sorting && (
+                        <span className="wl-nudges">
+                          <button type="button" aria-label={`Move ${row.name} up`} onClick={(e) => { e.stopPropagation(); saveItems(IG_GROUP, moveBy(igIds, row.epic, -1)); }}>↑</button>
+                          <button type="button" aria-label={`Move ${row.name} down`} onClick={(e) => { e.stopPropagation(); saveItems(IG_GROUP, moveBy(igIds, row.epic, 1)); }}>↓</button>
+                        </span>
+                      )}
+                    </span>
                     <span className="wl-sub">{row.sub}</span>
                     <span className="wl-px">{row.bid == null ? "n/a" : formatPrice(row.bid, 1)}</span>
                     <span className="wl-chg">{row.offer == null ? "" : formatPrice(row.offer, 1)}</span>
-                  </button>
+                  </div>
                 ))}
               </section>
             );
