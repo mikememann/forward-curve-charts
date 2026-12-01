@@ -32,9 +32,24 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .wl-filter input { width: 100%; background: #0e1117; border: 1px solid var(--line); border-radius: 4px; padding: 7px 28px 7px 8px; }
 .wl-filter-x { position: absolute; right: 14px; top: 12px; width: 22px; height: 22px; padding: 0; color: var(--muted); }
 .wl-empty { margin: 8px 12px; color: var(--muted); font-size: 12px; }
+.wl-order-bar { display: flex; gap: 8px; align-items: center; padding: 6px 12px 0; }
+.wl-order-bar button { border: 1px solid var(--line); background: #161b26; color: var(--muted); font-size: 11px; padding: 3px 8px; }
+.wl-edit-only { display: none; }
 .wl-scroll { overflow: auto; flex: 1; padding: 8px 8px 12px; }
 .wl-scroll h3 { margin: 12px 8px 4px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.wl-head { display: flex; align-items: center; gap: 4px; }
+.wl-head h3 { flex: 1; }
+.wl-head.drop, .wl-scroll section.drop > .wl-head h3 { color: var(--amber); }
+.wl-handle { cursor: grab; color: var(--muted); font-size: 12px; letter-spacing: -0.12em; user-select: none; padding: 2px; }
+.wl-row.has-handle .wl-handle, .wl-head .wl-handle { opacity: 0.45; }
+.wl-row.has-handle:hover .wl-handle, .wl-head:hover .wl-handle, .wl-row.drop .wl-handle { opacity: 1; }
+.wl-nudges { display: none; gap: 2px; margin-left: auto; }
+.wl-editing .wl-nudges { display: inline-flex; }
+.wl-nudges button { border: 1px solid var(--line); padding: 0 5px; font-size: 11px; line-height: 1.4; }
 .wl-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name px" "sub chg" "age age"; width: 100%; text-align: left; padding: 7px 8px; border-radius: 6px; gap: 0 8px; }
+.wl-row.has-handle { grid-template-columns: 16px 1fr auto; grid-template-areas: "handle name px" "handle sub chg" "handle age age"; }
+.wl-row .wl-handle { grid-area: handle; align-self: center; }
+.wl-row.drop { outline: 1px dashed var(--amber); }
 .wl-row.active { background: var(--bg-3); box-shadow: inset 2px 0 0 var(--amber); }
 .wl-name { grid-area: name; display: flex; gap: 6px; align-items: center; font-weight: 600; font-size: 13.5px; }
 .wl-sub, .wl-age { color: var(--muted); font-size: 11px; font-family: var(--mono); }
@@ -207,6 +222,9 @@ tr.gap td { color: #bcaaa4; }
   .sidebar-wrap.mobile-open { display: flex; }
   .backdrop { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); border: 0; z-index: 15; }
   .nav-btn { display: inline-flex; }
+  .wl-edit-only { display: inline-flex; }
+  .wl-handle { display: none; }
+  .wl-row.has-handle { grid-template-columns: 1fr auto; grid-template-areas: "name px" "sub chg" "age age"; }
   /* The wrapped toolbar uses the viewport, so a flex child with min-height 0
      collapses the plot to nothing. Give the chart its own height and scroll. */
   .stage { flex: none; flex-direction: column; min-height: 0; }
