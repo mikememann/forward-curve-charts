@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Bar } from "./types";
-import { allowanceDecision, archiveCursor, archivePageSize, extendedEarlier, mergeArchive, sortIgMarkets, weeklyFromDaily, windowBefore } from "./igArchive";
+import { allowanceDecision, archiveCursor, archivePageSize, archiveTargets, extendedEarlier, mergeArchive, rollPageSize, sortIgMarkets, weeklyFromDaily, windowBefore } from "./igArchive";
 
 function bar(day: string, close: number): Bar {
   return { time: Date.parse(`${day}T12:00:00Z`) / 1000, open: close, high: close + 2, low: close - 1, close, volume: 1 };
@@ -43,6 +43,24 @@ test("weekly bars are derived from the daily archive", () => {
   assert.equal(weeks[0].high, 106);
   assert.equal(weeks[0].low, 99);
   assert.equal(weeks[0].close, 104);
+});
+
+test("a rolled contract is a short recent fetch ahead of the deep backfill", () => {
+  assert.equal(rollPageSize(6700), 20);
+  assert.equal(rollPageSize(3010), 10);
+  assert.equal(rollPageSize(3000), 0);
+  const rows = archiveTargets(
+    [
+      { id: "cocoa", epic: "CC.D.LCC.USS.IP" },
+      { id: "ttf", epic: "EN.D.ICETTF.Month3.IP" },
+    ],
+    [{ id: "ttf", epic: "EN.D.ICETTF.Month4.IP" }],
+  );
+  assert.deepEqual(rows.map((row) => [row.epic, row.recentOnly]), [
+    ["EN.D.ICETTF.Month4.IP", true],
+    ["CC.D.LCC.USS.IP", false],
+    ["EN.D.ICETTF.Month3.IP", false],
+  ]);
 });
 
 test("commodities are backfilled before FX and equities", () => {

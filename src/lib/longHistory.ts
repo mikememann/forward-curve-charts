@@ -14,8 +14,9 @@ import {
   yearsBack,
   type CachedHistory,
 } from "@/lib/history";
-import { readIgArchive } from "@/lib/igArchiveRun";
-import { currentAllowance, igConfigured, loadIgBars } from "@/lib/ig";
+import { rollLabel } from "@/lib/igEpic";
+import { currentAllowance, igConfigured } from "@/lib/ig";
+import { loadRolledIgBars } from "@/lib/igSeries";
 import { IG_LOW_ALLOWANCE, IG_MAX_BARS } from "@/lib/sourceChain";
 import { loadContracts, loadIceSeries, pickContract } from "@/lib/ice";
 import type { MarketView } from "@/lib/marketModel";
@@ -317,10 +318,9 @@ async function maybeIg(
   const remaining = currentAllowance()?.remainingAllowance ?? null;
   const low = remaining != null && remaining < IG_LOW_ALLOWANCE;
   try {
-    const archive = await readIgArchive(market.igEpic);
-    const loaded = archive.bars.length
-      ? { bars: archive.bars, deep: true }
-      : await loadIgBars(market.igEpic, "1d", low ? IG_TAIL_BARS : IG_MAX_BARS["1d"], { allowDeep: !low });
+    const rolled = await loadRolledIgBars(market.igEpic, "1d", low ? IG_TAIL_BARS : IG_MAX_BARS["1d"], { allowDeep: !low });
+    const loaded = { bars: rolled.bars, deep: rolled.deep };
+    if (rolled.rollUnix && rolled.previousEpic) warnings.push(rollLabel(rolled.previousEpic, rolled.epic, rolled.rollUnix));
     if (!loaded.bars.length) {
       warnings.push("IG returned no prices. The history is the free series.");
       return { bars, usedIg: false };
