@@ -5,6 +5,7 @@ import { formatChange, formatPct, formatPrice } from "@/lib/format";
 import { formatAge } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 import type { MarketView } from "@/lib/marketModel";
+import { marketIdForEpic } from "@/lib/igEpic";
 import { watchlistMatches } from "@/lib/watchlistFilter";
 import { IG_GROUP, WATCH_ORDER_KEY, moveBy, orderByKey, orderedIds, readWatchOrder, reorderList, type WatchOrder } from "@/lib/watchOrder";
 import { useEffect, useRef, useState } from "react";
@@ -55,7 +56,8 @@ export function Watchlist(props: Props) {
         }
         setIgNote(null);
         setIgRows((body.markets ?? []).map((row) => {
-          const known = props.markets.find((m) => m.igEpic === row.epic || m.igEpicAlt === row.epic);
+          const knownId = marketIdForEpic(row.epic, props.markets);
+          const known = knownId ? props.markets.find((m) => m.id === knownId) : undefined;
           return {
             epic: row.epic,
             id: known?.id ?? row.epic,
