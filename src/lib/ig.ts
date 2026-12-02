@@ -109,11 +109,12 @@ export async function loadIgBars(
   epic: string,
   timeframe: "15m" | "1h" | "1d",
   want: number,
-  opts?: { allowDeep?: boolean },
+  opts?: { allowDeep?: boolean; cacheOnly?: boolean },
 ): Promise<{ bars: Bar[]; allowance: IgAllowance | null; deep: boolean }> {
   const resolution = RESOLUTION[timeframe];
   const key = storeKey(epic, resolution);
   const stored = readDepth(await readStoredJson(key));
+  if (opts?.cacheOnly) return { bars: stored.bars, allowance, deep: stored.probed };
   const period = timeframe === "15m" ? 900 : timeframe === "1h" ? 3600 : 86_400;
   const newest = stored.bars.at(-1)?.time ?? 0;
   const fresh = stored.bars.length > 0 && newest > Math.floor(Date.now() / 1000) - period * 2;
@@ -149,6 +150,16 @@ export async function fetchIgDailyPage(epic: string, opts: { from?: string | nul
     bars = mergeBars(bars, next.bars);
   }
   return { bars, allowance: pageAllowance };
+}
+
+/** Market search. Used to find the current Month slot when the watchlist does not list that family. */
+export async function searchIgMarkets(term: string): Promise<{ epic: string; expiry: string | null }[]> {
+  const res = await authed(`/markets?searchTerm=${encodeURIComponent(term)}`, "1");
+  if (!res.ok) return [];
+  const body = (await res.json()) as { markets?: { epic?: string; expiry?: string | null }[] };
+  return (body.markets ?? [])
+    .filter((row) => row.epic)
+    .map((row) => ({ epic: row.epic as string, expiry: row.expiry ?? null }));
 }
 
 export async function readIgDepthCache(epic: string): Promise<Bar[]> {

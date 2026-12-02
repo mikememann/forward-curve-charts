@@ -6,10 +6,12 @@ import {
   allowanceDecision,
   archiveCursor,
   archivePageSize,
+  archiveTargets,
   extendedEarlier,
   IG_ARCHIVE_RESERVE,
   isoDay,
   mergeArchive,
+  rollPageSize,
   sortIgMarkets,
   weeklyFromDaily,
   windowBefore,
@@ -179,8 +181,21 @@ export async function runIgArchive(opts?: { timeBudgetMs?: number }): Promise<Ar
   }
 
   const opening = currentAllowance()?.remainingAllowance ?? (await storedAllowance())?.remaining ?? null;
-
+  const { isRollingSlot } = await import("@/lib/igEpic");
+  const { resolveLiveEpic } = await import("@/lib/igRoll");
+  const live: { id: string; name: string; epic: string }[] = [];
   for (const market of markets) {
+    if (!isRollingSlot(market.epic)) continue;
+    try {
+      const epic = await resolveLiveEpic(market.epic);
+      if (epic !== market.epic) live.push({ id: market.id, name: market.name, epic });
+    } catch {
+      /* The catalog epic stays on the backfill list. */
+    }
+  }
+  const targets = archiveTargets(markets, live);
+
+  for (const market of targets) {
     if (Date.now() - started > budgetMs) {
       stopped = "time";
       break;
@@ -190,12 +205,30 @@ export async function runIgArchive(opts?: { timeBudgetMs?: number }): Promise<Ar
       const seeded = await readIgDepthCache(market.epic);
       if (seeded.length) {
         archive.bars = seeded;
-        archive.cursor = archiveCursor(seeded[0].time);
+        archive.cursor = market.recentOnly ? null : archiveCursor(seeded[0].time);
+        if (market.recentOnly) archive.done = true;
         await writeArchive(market.epic, archive);
       }
     }
     const before = archive.bars.length;
-    if (archive.done) {
+    if (market.recentOnly && !archive.bars.length) {
+      const size = rollPageSize(currentAllowance()?.remainingAllowance ?? null);
+      if (size <= 0) {
+        stopped = "reserve";
+        break;
+      }
+      try {
+        const got = await fetchIgDailyPage(market.epic, { to: null, max: size });
+        await rememberAllowance(got.allowance);
+        archive.bars = mergeArchive(archive.bars, got.bars);
+        archive.done = true;
+        archive.cursor = null;
+        await writeArchive(market.epic, archive);
+      } catch {
+        stopped = "error";
+        failure = "IG request failed while reading the rolled contract.";
+      }
+    } else if (archive.done) {
       const topped = await topUp(market.epic, archive);
       if (topped === "reserve") stopped = "reserve";
       if (topped === "error") {
