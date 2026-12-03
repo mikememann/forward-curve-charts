@@ -1,11 +1,9 @@
-import { refreshTtfCot } from "@/lib/cot";
 import { json } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 5;
 
-/** Friday evening. Stores each newly published ICE Endex TTF COT week. Older files 404. */
+/** Kept so an old schedule cannot fetch COT. The Friday daily cron owns this work. */
 export async function GET() {
-  const bars = await refreshTtfCot();
-  return json({ ok: true, weeks: bars.length, latest: bars.at(-1)?.time ?? null });
+  return json({ ok: true, skipped: "moved to /api/cron/daily" });
 }

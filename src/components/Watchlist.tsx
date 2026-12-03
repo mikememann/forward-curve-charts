@@ -5,6 +5,7 @@ import { formatChange, formatPct, formatPrice } from "@/lib/format";
 import { formatAge } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 import type { MarketView } from "@/lib/marketModel";
+import { WATCHLIST_POLL_MS } from "@/lib/cachePolicy";
 import { marketIdForEpic } from "@/lib/igEpic";
 import { watchlistMatches } from "@/lib/watchlistFilter";
 import { IG_GROUP, WATCH_ORDER_KEY, moveBy, orderByKey, orderedIds, readWatchOrder, reorderList, type WatchOrder } from "@/lib/watchOrder";
@@ -36,6 +37,7 @@ export function Watchlist(props: Props) {
   const [hits, setHits] = useState<{ symbol: string; name: string; type: string; exchange: string }[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [igNote, setIgNote] = useState<string | null>(null);
+  const [igAsOf, setIgAsOf] = useState<string | null>(null);
   const [igRows, setIgRows] = useState<{ epic: string; id: string; name: string; sub: string; bid: number | null; offer: number | null }[]>([]);
 
   useEffect(() => {
@@ -46,15 +48,18 @@ export function Watchlist(props: Props) {
         const body = (await res.json()) as {
           available?: boolean;
           reason?: string;
+          fetchedAt?: string;
           markets?: { epic: string; name: string; expiry: string | null; bid: number | null; offer: number | null }[];
         };
         if (stop) return;
         if (!body.available) {
           setIgNote(body.reason ?? "IG is not configured.");
+          setIgAsOf(null);
           setIgRows([]);
           return;
         }
         setIgNote(null);
+        setIgAsOf(body.fetchedAt ?? null);
         setIgRows((body.markets ?? []).map((row) => {
           const knownId = marketIdForEpic(row.epic, props.markets);
           const known = knownId ? props.markets.find((m) => m.id === knownId) : undefined;
@@ -71,11 +76,27 @@ export function Watchlist(props: Props) {
         if (!stop) setIgNote("IG watchlist could not be loaded.");
       }
     }
-    void load();
-    const timer = setInterval(load, 5 * 60_000);
+    let timer = 0;
+    let last = 0;
+    const run = () => {
+      last = Date.now();
+      void load();
+    };
+    const arm = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      if (Date.now() - last >= WATCHLIST_POLL_MS) run();
+      timer = window.setInterval(() => {
+        if (!document.hidden) run();
+      }, WATCHLIST_POLL_MS);
+    };
+    run();
+    document.addEventListener("visibilitychange", arm);
+    arm();
     return () => {
       stop = true;
-      clearInterval(timer);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", arm);
     };
   }, [props.markets]);
 
@@ -283,6 +304,7 @@ export function Watchlist(props: Props) {
                   )}
                 </div>
                 {!filtering && igNote && <p className="wl-sub" style={{ padding: "6px 12px" }}>{igNote}</p>}
+                {!filtering && igAsOf && <p className="wl-sub" style={{ padding: "0 12px 6px" }}>IG quotes as of {igAsOf.slice(11, 16)} UTC</p>}
                 {igShown.map((row) => (
                   <div
                     key={row.epic}

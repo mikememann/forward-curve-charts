@@ -1,11 +1,7 @@
 {
   "crons": [
     {
-      "path": "/api/cron/ttf-cot",
-      "schedule": "0 18 * * 5"
-    },
-    {
-      "path": "/api/cron/ig-archive",
+      "path": "/api/cron/daily",
       "schedule": "0 6 * * *"
     }
   ]

@@ -31,5 +31,5 @@ export async function GET() {
     unavailable: unavailableSeries,
     curves: allCurves().map((c) => ({ id: c.id, name: c.name, units: c.units })),
     spreads: "GET /api/ohlc?formula=brent%20-%20wti&timeframe=1d  (spaces around + - * /)",
-  });
+  }, 200, "catalog");
 }
