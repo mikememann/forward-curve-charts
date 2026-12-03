@@ -17,6 +17,7 @@ import { formatChange, formatPct, formatPrice } from "@/lib/format";
 import { RANGE_PRESETS, timeframeForRange, type RangePreset } from "@/lib/range";
 import { formatAge, formatLondon } from "@/lib/time";
 import type { CurveResponse, EnrichedBar, OhlcResponse, Quote, Timeframe } from "@/lib/types";
+import { QUOTE_POLL_MS } from "@/lib/cachePolicy";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const COMPARE_COLORS = ["#ff8a65", "#4fc3f7", "#ce93d8"];
@@ -132,7 +133,7 @@ export function ChartWorkspace() {
   }, []);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 15000);
+    const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
   }, []);
 
@@ -183,11 +184,14 @@ export function ChartWorkspace() {
   useEffect(() => {
     if (!hydrated) return;
     let stop = false;
+    let timer = 0;
+    let last = 0;
     const extras = custom.map((c) => c.ticker).join(",");
     async function load() {
+      last = Date.now();
       try {
         const res = await fetch(`/api/quotes${extras ? `?extra=${encodeURIComponent(extras)}` : ""}`);
-        const body = (await res.json()) as { quotes?: Quote[] };
+        const body = (await res.json()) as { quotes?: Quote[]; fetchedAt?: string };
         if (stop || !body.quotes) return;
         const map: Record<string, Quote> = {};
         for (const q of body.quotes) map[q.id] = q;
@@ -196,11 +200,21 @@ export function ChartWorkspace() {
         /* leave the previous quotes; rows show an error only when the API returns one */
       }
     }
+    const arm = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      if (Date.now() - last >= QUOTE_POLL_MS) void load();
+      timer = window.setInterval(() => {
+        if (!document.hidden) void load();
+      }, QUOTE_POLL_MS);
+    };
     void load();
-    const t = setInterval(load, 60_000);
+    document.addEventListener("visibilitychange", arm);
+    arm();
     return () => {
       stop = true;
-      clearInterval(t);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", arm);
     };
   }, [hydrated, custom]);
 

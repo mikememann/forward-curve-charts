@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   if (q.length < 1 || q.length > 40) return bad("q is required");
   try {
     const results = await yahooSearch(q);
-    return json({ results });
+    return json({ results }, 200, "intraday");
   } catch (e) {
     const message = e instanceof Error ? e.message : "Search failed";
     return json({ error: message, results: [] }, 502);

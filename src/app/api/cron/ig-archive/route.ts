@@ -1,11 +1,9 @@
-import { runIgArchive } from "@/lib/igArchiveRun";
 import { json } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 5;
 
-/** 06:00 UTC, early morning in the UK. Walks IG daily history backwards until each epic is archived. */
+/** Kept so an old schedule cannot start a backfill. The daily cron owns this work. */
 export async function GET() {
-  const result = await runIgArchive();
-  return json(result, result.ok ? 200 : 500);
+  return json({ ok: true, skipped: "moved to /api/cron/daily" });
 }

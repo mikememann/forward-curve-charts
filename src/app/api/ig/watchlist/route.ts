@@ -9,7 +9,7 @@ export async function GET() {
   }
   try {
     const watchlist = await loadMmWatchlist();
-    return json({ available: true, ...watchlist });
+    return json({ available: true, fetchedAt: new Date().toISOString(), ...watchlist }, 200, "watchlist");
   } catch (e) {
     const message = e instanceof Error ? e.message : "Couldn't load the IG watchlist";
     return json({ available: false, reason: message });

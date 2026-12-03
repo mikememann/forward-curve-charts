@@ -1,6 +1,9 @@
 import type { CurveResponse, OhlcResponse } from "@/lib/types";
 
-const TTL_MS = 45_000;
+function ttlFor(url: string): number {
+  if (/timeframe=1[dw]/.test(url) || url.includes("/api/curve")) return 10 * 60_000;
+  return 2 * 60_000;
+}
 
 interface Entry<T> {
   exp: number;
@@ -22,7 +25,7 @@ export function fetchOhlc(url: string): Promise<OhlcResponse> {
     .then(async (res) => {
       const body = (await res.json()) as OhlcResponse;
       if (!res.ok) throw new Error(body.error || "Couldn't load this symbol");
-      ohlcCache.set(url, { exp: Date.now() + TTL_MS, body });
+      ohlcCache.set(url, { exp: Date.now() + ttlFor(url), body });
       return body;
     })
     .finally(() => ohlcInflight.delete(url));
@@ -39,7 +42,7 @@ export function fetchCurve(marketId: string): Promise<CurveResponse> {
     .then(async (res) => {
       const body = (await res.json()) as CurveResponse;
       if (!res.ok) throw new Error(body.error || "Couldn't load the curve");
-      curveCache.set(marketId, { exp: Date.now() + TTL_MS, body });
+      curveCache.set(marketId, { exp: Date.now() + ttlFor("/api/curve"), body });
       return body;
     })
     .finally(() => curveInflight.delete(marketId));

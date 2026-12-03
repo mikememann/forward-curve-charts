@@ -3,7 +3,7 @@ import { loadQuotes } from "@/lib/quotes";
 import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 20;
 
 export async function GET(req: NextRequest) {
   const extraRaw = req.nextUrl.searchParams.get("extra") ?? "";
@@ -13,5 +13,5 @@ export async function GET(req: NextRequest) {
     .filter(Boolean);
   if (extra.some((t) => !TICKER_RE.test(t))) return bad("extra tickers must be Yahoo symbols");
   const quotes = await loadQuotes(extra.slice(0, 12));
-  return json({ source: "Yahoo Finance", fetchedAt: new Date().toISOString(), quotes });
+  return json({ source: "Yahoo Finance", fetchedAt: new Date().toISOString(), quotes }, 200, "quote");
 }

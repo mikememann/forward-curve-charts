@@ -1,3 +1,4 @@
+import { cacheControl, ohlcCacheKind } from "@/lib/cachePolicy";
 import { findMarket } from "@/lib/marketModel";
 import { bad, json, TICKER_RE } from "@/lib/http";
 import { isTimeframe, loadOhlc, ohlcToCsv } from "@/lib/ohlc";
@@ -7,7 +8,7 @@ import { YahooError } from "@/lib/yahoo";
 import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 30;
 
 export async function GET(req: NextRequest) {
   const ticker = req.nextUrl.searchParams.get("ticker")?.trim() ?? "";
@@ -29,12 +30,12 @@ export async function GET(req: NextRequest) {
         return new Response(ohlcToCsv(payload), {
           headers: {
             "Content-Type": "text/csv; charset=utf-8",
-            "Cache-Control": "public, max-age=20",
+            "Cache-Control": cacheControl(ohlcCacheKind(timeframe)),
             "Access-Control-Allow-Origin": "*",
           },
         });
       }
-      return json(payload);
+      return json(payload, 200, ohlcCacheKind(timeframe));
     } catch (e) {
       const message = e instanceof Error ? e.message : "Couldn't evaluate the formula";
       return json({ error: message, formula, timeframe }, 400);
@@ -51,12 +52,12 @@ export async function GET(req: NextRequest) {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `inline; filename="${ticker}-${timeframe}.csv"`,
-          "Cache-Control": "public, max-age=20",
+          "Cache-Control": cacheControl(ohlcCacheKind(timeframe)),
           "Access-Control-Allow-Origin": "*",
         },
       });
     }
-    return json(payload);
+    return json(payload, 200, ohlcCacheKind(timeframe));
   } catch (e) {
     const message = e instanceof Error ? e.message : "Couldn't load OHLC";
     return json({ error: message, ticker, timeframe }, 502);
