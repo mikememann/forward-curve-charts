@@ -140,7 +140,7 @@ export async function igArchiveStatus(): Promise<{ reserve: number; allowance: A
   return { reserve: IG_ARCHIVE_RESERVE, allowance: await storedAllowance(), epics };
 }
 
-export async function runIgArchive(opts?: { timeBudgetMs?: number }): Promise<ArchiveRunResult> {
+export async function runIgArchive(opts?: { timeBudgetMs?: number; maxPages?: number }): Promise<ArchiveRunResult> {
   const markets = igArchiveMarkets();
   const base = {
     reserve: IG_ARCHIVE_RESERVE,
@@ -211,6 +211,33 @@ export async function runIgArchive(opts?: { timeBudgetMs?: number }): Promise<Ar
       }
     }
     const before = archive.bars.length;
+    if (opts?.maxPages === 1) {
+      const size = Math.min(20, archivePageSize(currentAllowance()?.remainingAllowance ?? null));
+      if (size <= 0) {
+        stopped = "reserve";
+      } else {
+        try {
+          const got = await fetchIgDailyPage(market.epic, { to: null, max: size });
+          await rememberAllowance(got.allowance);
+          archive.bars = mergeArchive(archive.bars, got.bars);
+          await writeArchive(market.epic, archive);
+        } catch {
+          stopped = "error";
+          failure = "IG request failed while reading one archive page.";
+        }
+      }
+      base.touched.push({
+        epic: market.epic,
+        marketId: market.id,
+        name: market.name,
+        added: Math.max(0, archive.bars.length - before),
+        earliest: archive.bars[0] ? isoDay(archive.bars[0].time) : null,
+        bars: archive.bars.length,
+        done: archive.done,
+      });
+      if (stopped !== "error" && stopped !== "reserve") stopped = "time";
+      break;
+    }
     if (market.recentOnly && !archive.bars.length) {
       const size = rollPageSize(currentAllowance()?.remainingAllowance ?? null);
       if (size <= 0) {

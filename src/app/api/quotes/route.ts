@@ -12,6 +12,8 @@ export async function GET(req: NextRequest) {
     .map((s) => s.trim())
     .filter(Boolean);
   if (extra.some((t) => !TICKER_RE.test(t))) return bad("extra tickers must be Yahoo symbols");
-  const quotes = await loadQuotes(extra.slice(0, 12));
-  return json({ source: "Yahoo Finance", fetchedAt: new Date().toISOString(), quotes }, 200, "quote");
+  const offset = Math.max(0, Number(req.nextUrl.searchParams.get("offset") ?? "0") || 0);
+  const limit = Math.min(12, Math.max(1, Number(req.nextUrl.searchParams.get("limit") ?? "12") || 12));
+  const page = await loadQuotes(extra.slice(0, 4), { offset, limit });
+  return json({ source: "Yahoo Finance", fetchedAt: new Date().toISOString(), ...page }, 200, "quote");
 }

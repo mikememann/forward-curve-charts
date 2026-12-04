@@ -11,10 +11,10 @@ import { rollLabel } from "@/lib/igEpic";
 import { currentAllowance, igConfigured } from "@/lib/ig";
 import { loadRolledIgBars } from "@/lib/igSeries";
 import { loadIceSeries } from "@/lib/ice";
-import { enrich, lastSma } from "@/lib/indicators";
+import { SERVER_ENRICH_LIMIT, enrich, lastSma, stubIndicators } from "@/lib/indicators";
 import { chooseFeed } from "@/lib/sourceChain";
 import { formatLondon, isStaleQuote } from "@/lib/time";
-import type { OhlcResponse, Timeframe } from "@/lib/types";
+import type { Bar, OhlcResponse, Timeframe } from "@/lib/types";
 import { yahooChart, YahooError } from "@/lib/yahoo";
 
 const RANGE: Record<Timeframe, string> = {
@@ -82,8 +82,7 @@ export async function loadOhlc(opts: {
     const series = timeframe === "1w" && market?.sourceKind !== "splice" ? bucket(built.bars, "1w") : built.bars;
     const sma200Daily = lastSma(built.bars.map((b) => b.close), 200);
     if (sma200Daily == null) warnings.push(`200-day SMA unavailable: ${built.bars.length} daily bars (200 required).`);
-    const enriched = enrich(series, { closeOnly: built.closeOnly });
-    const body = pack(enriched.slice(-want), {
+    const body = pack(series.slice(-want), {
       currency: built.currency,
       shortName: built.shortName,
       exchangeName: built.exchangeName,
@@ -126,21 +125,20 @@ export async function loadOhlc(opts: {
         const loaded = await loadRolledIgBars(market.igEpic, timeframe, choice.igBars);
         if (loaded.rollUnix && loaded.previousEpic) warnings.push(rollLabel(loaded.previousEpic, loaded.epic, loaded.rollUnix));
         if (loaded.bars.length) {
-          const enriched = enrich(loaded.bars);
           const sma200Daily = null;
-          const body = pack(enriched, {
+          const body = pack(loaded.bars, {
             currency: null,
             shortName: loaded.epic,
             exchangeName: "IG",
             instrumentType: null,
-            regularMarketPrice: enriched.at(-1)?.close ?? null,
+            regularMarketPrice: loaded.bars.at(-1)?.close ?? null,
           }, {
             ticker: loaded.epic,
             timeframe,
             market,
             sma200Daily,
             warnings,
-            quoteTime: enriched.at(-1)?.time ?? null,
+            quoteTime: loaded.bars.at(-1)?.time ?? null,
             sourceLabel: "IG Markets",
             units: "IG points",
             infoNote: "IG price (IG points). This is how the spread-bet market is quoted. It is not a conversion of the free-data chart, and the two are not stitched together.",
@@ -194,8 +192,7 @@ export async function loadOhlc(opts: {
       timeframe,
     );
     warnings.push(...loaded.warnings);
-    const enriched = enrich(loaded.bars);
-    return pack(enriched.slice(-want), {
+    return pack(loaded.bars.slice(-want), {
       currency: loaded.currency,
       shortName: loaded.instrumentName,
       exchangeName: null,
@@ -231,16 +228,13 @@ export async function loadOhlc(opts: {
 
   let sma200Daily: number | null = null;
   if (timeframe === "1d") {
-    const enrichedFull = enrich(bucketed);
-    sma200Daily = enrichedFull[enrichedFull.length - 1]?.sma200 ?? null;
+    sma200Daily = lastSma(bucketed.map((b) => b.close), 200);
     if (sma200Daily == null) warnings.push(`200-day SMA unavailable: ${bucketed.length} daily bars (200 required).`);
-    const sliced = enrichedFull.slice(-want);
-    return pack(sliced, chart.meta, { ticker, timeframe, market, sma200Daily, warnings, quoteTime: chart.meta.regularMarketTime });
+    return pack(bucketed.slice(-want), chart.meta, { ticker, timeframe, market, sma200Daily, warnings, quoteTime: chart.meta.regularMarketTime });
   }
 
   const dailyPromise = yahooChart(ticker, "1d", "2y").catch(() => null);
-  const enriched = enrich(bucketed);
-  const sliced = enriched.slice(-want);
+  const sliced = bucketed.slice(-want);
   const daily = await dailyPromise;
   if (daily && daily.bars.length) {
     const closes = bucketBars(daily.bars, "1d").map((b) => b.close);
@@ -249,7 +243,7 @@ export async function loadOhlc(opts: {
   } else {
     warnings.push("200-day SMA unavailable: daily history could not be loaded.");
   }
-  if ((timeframe === "15m" || timeframe === "1h") && sliced.length && sliced[sliced.length - 1].sma200 == null) {
+  if ((timeframe === "15m" || timeframe === "1h") && sliced.length < 200) {
     warnings.push(`SMA200 of this timeframe is n/a: fewer than 200 ${timeframe} bars were available.`);
   }
   return pack(sliced, chart.meta, { ticker, timeframe, market, sma200Daily, warnings, quoteTime: chart.meta.regularMarketTime });
@@ -258,15 +252,14 @@ export async function loadOhlc(opts: {
 async function loadIceOhlc(market: MarketView, timeframe: Timeframe, want: number, strip: string | null): Promise<OhlcResponse> {
   const loaded = await loadIceSeries(market.ice!, timeframe, strip);
   const warnings = [...loaded.warnings];
-  const enriched = enrich(loaded.bars, { closeOnly: seriesIsCloseOnly(loaded.bars) });
   const dailyCloses = loaded.dailyCloses.map((b) => b.close);
   const sma200Daily = lastSma(dailyCloses, 200);
   if (sma200Daily == null) warnings.push(`200-day SMA unavailable: ${dailyCloses.length} daily closes (200 required).`);
-  if (timeframe !== "1d" && enriched.length && enriched[enriched.length - 1].sma200 == null) {
+  if (timeframe !== "1d" && loaded.bars.length < 200) {
     warnings.push(`SMA200 of this timeframe is n/a: fewer than 200 ${timeframe} bars were available.`);
   }
   const currency = market.units.startsWith("GBP") ? "GBP" : market.units.startsWith("USD") ? "USD" : null;
-  const body = pack(enriched.slice(-want), {
+  const body = pack(loaded.bars.slice(-want), {
     currency,
     shortName: `${loaded.contract.label} · ${loaded.contract.marketId}`,
     exchangeName: "ICE Futures Europe",
@@ -358,7 +351,7 @@ async function explicitIgDaily(market: MarketView, timeframe: Timeframe): Promis
     if (timeframe === "1w") igWarnings.push("Each week is the open, high, low and close of those IG daily bars.");
     const sma200Daily = lastSma(loaded.bars.map((b) => b.close), 200);
     if (sma200Daily == null) igWarnings.push(`200-day SMA unavailable: ${loaded.bars.length} IG daily bars (200 required).`);
-    const body = pack(enrich(series), {
+    const body = pack(series, {
       currency: null,
       shortName: loaded.epic,
       exchangeName: "IG",
@@ -388,7 +381,7 @@ async function explicitIgDaily(market: MarketView, timeframe: Timeframe): Promis
 }
 
 function pack(
-  bars: OhlcResponse["bars"],
+  rawBars: Bar[],
   meta: { currency: string | null; shortName: string | null; exchangeName: string | null; instrumentType: string | null; regularMarketPrice: number | null },
   ctx: {
     ticker: string;
@@ -405,6 +398,8 @@ function pack(
     contractLabel?: string | null;
   },
 ): OhlcResponse {
+  const clientEnrich = rawBars.length > SERVER_ENRICH_LIMIT;
+  const bars = clientEnrich ? stubIndicators(rawBars) : enrich(rawBars, { closeOnly: seriesIsCloseOnly(rawBars) });
   if (seriesIsCloseOnly(bars) && !ctx.warnings.includes(CLOSE_ONLY_NOTE)) ctx.warnings.push(CLOSE_ONLY_NOTE);
   const last = bars[bars.length - 1];
   const lastBarUnix = last?.time ?? null;
@@ -455,6 +450,7 @@ function pack(
     sma200Daily: ctx.sma200Daily,
     warnings: ctx.warnings,
     bars,
+    clientEnrich,
   };
 }
 

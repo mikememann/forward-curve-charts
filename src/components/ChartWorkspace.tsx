@@ -190,12 +190,20 @@ export function ChartWorkspace() {
     async function load() {
       last = Date.now();
       try {
-        const res = await fetch(`/api/quotes${extras ? `?extra=${encodeURIComponent(extras)}` : ""}`);
-        const body = (await res.json()) as { quotes?: Quote[]; fetchedAt?: string };
-        if (stop || !body.quotes) return;
         const map: Record<string, Quote> = {};
-        for (const q of body.quotes) map[q.id] = q;
-        setQuotes(map);
+        let offset = 0;
+        let more = true;
+        while (more) {
+          const params = new URLSearchParams({ offset: String(offset), limit: "12" });
+          if (offset === 0 && extras) params.set("extra", extras);
+          const res = await fetch(`/api/quotes?${params}`);
+          const body = (await res.json()) as { quotes?: Quote[]; more?: boolean; fetchedAt?: string };
+          if (stop || !body.quotes) return;
+          for (const q of body.quotes) map[q.id] = q;
+          setQuotes({ ...map });
+          more = Boolean(body.more);
+          offset += 12;
+        }
       } catch {
         /* leave the previous quotes; rows show an error only when the API returns one */
       }

@@ -2,7 +2,7 @@ import "server-only";
 import { bar } from "@/lib/aggregate";
 import { DataError } from "@/lib/errors";
 import { evalFormula, formulaIds, parseFormula } from "@/lib/formulaMath";
-import { enrich } from "@/lib/indicators";
+import { SERVER_ENRICH_LIMIT, enrich, stubIndicators } from "@/lib/indicators";
 import { findMarket } from "@/lib/marketModel";
 import { loadOhlc } from "@/lib/ohlc";
 import { londonYmd } from "@/lib/time";
@@ -39,7 +39,9 @@ export async function loadFormula(formula: string, timeframe: Timeframe, bars?: 
     return [bar(time, value)];
   });
   if (!computed.length) throw new DataError("The series do not overlap, so the formula has no points");
-  const enriched = enrich(computed).slice(-(bars ?? 800));
+  const sliced = computed.slice(-(bars ?? 800));
+  const clientEnrich = sliced.length > SERVER_ENRICH_LIMIT;
+  const enriched = clientEnrich ? stubIndicators(sliced) : enrich(sliced);
   const last = enriched.at(-1);
   return {
     ticker: formula,
@@ -71,6 +73,7 @@ export async function loadFormula(formula: string, timeframe: Timeframe, bars?: 
     sma200Daily: null,
     warnings: legs.flatMap((leg) => leg.payload.warnings.map((w) => `${leg.id}: ${w}`)),
     bars: enriched,
+    clientEnrich,
   };
 }
 

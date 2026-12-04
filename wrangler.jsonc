@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "forward-curve-charts",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_date": "2026-12-04",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "forward-curve-charts"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CHARTS_KV",
+      // Create a Workers KV namespace named charts and paste its id here.
+      "id": "00000000000000000000000000000001"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 6 * * *"]
+  }
+}

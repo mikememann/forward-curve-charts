@@ -1,3 +1,4 @@
+import { enrich } from "@/lib/indicators";
 import type { CurveResponse, OhlcResponse } from "@/lib/types";
 
 function ttlFor(url: string): number {
@@ -25,6 +26,10 @@ export function fetchOhlc(url: string): Promise<OhlcResponse> {
     .then(async (res) => {
       const body = (await res.json()) as OhlcResponse;
       if (!res.ok) throw new Error(body.error || "Couldn't load this symbol");
+      if (body.clientEnrich && body.bars?.length) {
+        body.bars = enrich(body.bars);
+        body.clientEnrich = false;
+      }
       ohlcCache.set(url, { exp: Date.now() + ttlFor(url), body });
       return body;
     })
