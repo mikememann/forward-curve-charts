@@ -27,6 +27,8 @@ import { loadElexonDaily, loadEnergyDaily, loadExternal } from "@/lib/sources";
 import { yahooDaily } from "@/lib/yahoo";
 import type { Bar, SpliceInfo } from "@/lib/types";
 import { yahooChart } from "@/lib/yahoo";
+import { readOhlcBars } from "@/lib/ohlcDb";
+import { OVERLAP_SEC, overlapFrom, seriesId } from "@/lib/ohlcStore";
 import { depthNote, readPrebuilt, type PrebuiltSeries } from "@/lib/prebuiltHistory";
 
 const FRESH_SEC = 45 * 60;
@@ -94,8 +96,14 @@ export async function buildDailyHistory(opts: {
 
   const full = opts.depth === "full" || !onCloudflare();
   if (!full && market) {
+    const stored = await readOhlcBars(seriesId(market.id, opts.ticker));
+    if (stored.bars.length) return serveStored(opts, stored.bars, stored.meta?.source ?? "Stored", stored.meta?.contract ?? null);
     const pre = await readPrebuilt(market.id, opts.ticker, opts.strip || "front");
     if (pre) return servePrebuilt(opts, pre);
+    throw new DataError(
+      `${market.name} daily history is filled by the hourly job and is not stored yet. This request does not download a full history.`,
+      opts.ticker,
+    );
   }
 
   // Free bars only. The IG tail is applied after the read, so Auto, Free and IG do not share one baked series.
@@ -181,6 +189,29 @@ export async function buildDailyHistory(opts: {
     infoNote,
     splice,
   };
+}
+
+/** `fromUnix` limits Yahoo to the overlap. Other sources have no date window; pass null to read their current file. */
+export async function loadSourceBars(
+  opts: { market: MarketView | null; ticker: string; strip: string | null },
+  fromUnix: number | null,
+): Promise<{ bars: Bar[]; label: string }> {
+  const market = opts.market;
+  if (market?.sourceKind === "ice" && market.ice) {
+    const loaded = await loadIceSeries(market.ice, "1d", opts.strip);
+    const bars = fromUnix == null ? loaded.bars : loaded.bars.filter((bar) => bar.time >= fromUnix - 86_400);
+    return { bars, label: "ICE" };
+  }
+  const yahoo = !market || market.sourceKind === "yahoo";
+  if (yahoo) {
+    const now = Math.floor(Date.now() / 1000);
+    const start = fromUnix ?? YAHOO_PERIOD1[opts.ticker.toUpperCase()] ?? now - Math.floor(10 * 365.25 * 86400);
+    const chart = await yahooDaily(opts.ticker, start);
+    return { bars: bucket(chart.bars, "1d"), label: "Yahoo Finance" };
+  }
+  if (fromUnix != null) return { bars: [], label: market.attribution ?? market.sourceKind };
+  const free = await loadFree(opts, true, true);
+  return { bars: free.bars, label: free.label };
 }
 
 async function loadFree(
@@ -380,6 +411,55 @@ export async function mergeStoredIgArchive(market: MarketView | null, bars: Bar[
   const scaled = scale === 1 ? "" : `, divided by ${scale} to match ${market.units}`;
   warnings.push(`IG archive covers ${rolled.bars.length} sessions from ${from}${scaled}.`);
   return stitchByDay(bars, scaleBars(rolled.bars, scale));
+}
+
+async function serveStored(
+  opts: { market: MarketView | null; ticker: string; source: "auto" | "ig" | "free"; strip: string | null },
+  barsIn: Bar[],
+  sourceLabelIn: string,
+  contract: string | null,
+): Promise<BuiltDaily> {
+  const market = opts.market;
+  let bars = barsIn;
+  const now = Math.floor(Date.now() / 1000);
+  const lastTime = bars[bars.length - 1]?.time ?? 0;
+  if ((!market || market.sourceKind === "yahoo") && now - lastTime > OVERLAP_SEC) {
+    try {
+      const chart = await yahooDaily(opts.ticker, overlapFrom(lastTime));
+      bars = stitchByDay(bars, bucket(chart.bars, "1d"));
+    } catch {
+      /* The stored file still answers. */
+    }
+  }
+  const warnings: string[] = [];
+  const note = depthNote(bars, now);
+  if (note) warnings.push(note);
+  let sourceLabel = sourceLabelIn;
+  if (opts.source !== "free") {
+    const joined = await maybeIg(opts, bars, warnings, sourceLabelIn);
+    bars = joined.bars;
+    if (joined.usedIg) sourceLabel = `${sourceLabelIn} + IG`;
+  }
+  const closeOnly = seriesIsCloseOnly(bars);
+  if (closeOnly && !warnings.includes(CLOSE_ONLY_NOTE)) warnings.push(CLOSE_ONLY_NOTE);
+  const last = bars[bars.length - 1];
+  return {
+    bars,
+    warnings,
+    sourceLabel,
+    units: market?.units ?? null,
+    quoteTime: last?.time ?? null,
+    shortName: contract ?? opts.ticker,
+    exchangeName: market?.sourceKind === "ice" ? "ICE Futures Europe" : null,
+    regularMarketPrice: last?.close ?? null,
+    currency: null,
+    contractLabel: contract,
+    iceContracts: null,
+    iceStrip: null,
+    closeOnly,
+    infoNote: market?.infoNote ?? null,
+    splice: null,
+  };
 }
 
 async function servePrebuilt(
