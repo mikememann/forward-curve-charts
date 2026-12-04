@@ -187,13 +187,14 @@ export function ChartWorkspace() {
     let timer = 0;
     let last = 0;
     const extras = custom.map((c) => c.ticker).join(",");
-    async function load() {
+    async function load(full: boolean) {
       last = Date.now();
       try {
         const map: Record<string, Quote> = {};
         let offset = 0;
         let more = true;
-        while (more && offset < 200) {
+        const cap = full ? 200 : 16;
+        while (more && offset < cap) {
           const params = new URLSearchParams({ offset: String(offset), limit: "4" });
           if (offset === 0 && extras) params.set("extra", extras);
           const res = await fetch(`/api/quotes?${params}`);
@@ -212,16 +213,17 @@ export function ChartWorkspace() {
     const arm = () => {
       window.clearInterval(timer);
       if (document.hidden) return;
-      if (Date.now() - last >= QUOTE_POLL_MS) void load();
+      if (Date.now() - last >= QUOTE_POLL_MS) void load(true);
       timer = window.setInterval(() => {
-        if (!document.hidden) void load();
+        if (!document.hidden) void load(true);
       }, QUOTE_POLL_MS);
     };
-    void load();
+    const first = window.setTimeout(() => void load(false), 3000);
     document.addEventListener("visibilitychange", arm);
     arm();
     return () => {
       stop = true;
+      window.clearTimeout(first);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", arm);
     };
