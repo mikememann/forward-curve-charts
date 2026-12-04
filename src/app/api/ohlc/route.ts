@@ -1,4 +1,5 @@
 import { cacheControl, ohlcCacheKind } from "@/lib/cachePolicy";
+import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { findMarket } from "@/lib/marketModel";
 import { bad, json, TICKER_RE } from "@/lib/http";
 import { isTimeframe, loadOhlc, ohlcToCsv } from "@/lib/ohlc";
@@ -11,6 +12,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 export async function GET(req: NextRequest) {
+  await hydrateCloudflareSecrets();
   const ticker = req.nextUrl.searchParams.get("ticker")?.trim() ?? "";
   const formula = req.nextUrl.searchParams.get("formula")?.trim() ?? "";
   const timeframe = req.nextUrl.searchParams.get("timeframe") ?? "1d";

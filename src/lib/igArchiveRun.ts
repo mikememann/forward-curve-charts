@@ -40,6 +40,8 @@ export interface ArchiveEpicStatus {
   weeks: number;
   done: boolean;
   pending: boolean;
+  /** Current Month slot when the catalog epic has rolled. */
+  liveEpic?: string;
 }
 
 export interface ArchiveRunResult {
@@ -136,6 +138,20 @@ export async function igArchiveStatus(): Promise<{ reserve: number; allowance: A
   const epics: ArchiveEpicStatus[] = [];
   for (const market of igArchiveMarkets()) {
     epics.push(statusOf(market, await readIgArchive(market.epic)));
+  }
+  const { igConfigured } = await import("@/lib/ig");
+  if (igConfigured()) {
+    const { isRollingSlot } = await import("@/lib/igEpic");
+    const { resolveLiveEpic } = await import("@/lib/igRoll");
+    for (const row of epics) {
+      if (!isRollingSlot(row.epic)) continue;
+      try {
+        const live = await resolveLiveEpic(row.epic);
+        if (live !== row.epic) row.liveEpic = live;
+      } catch {
+        /* Keep the catalog epic when the watchlist cannot be read. */
+      }
+    }
   }
   return { reserve: IG_ARCHIVE_RESERVE, allowance: await storedAllowance(), epics };
 }
