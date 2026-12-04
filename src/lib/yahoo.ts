@@ -131,6 +131,8 @@ export async function yahooDaily(symbol: string, period1: number, period2 = Math
   if (pending) return pending;
   const job = (async () => {
     let last: unknown;
+    let best: YahooChart | null = null;
+    const asked = Math.max(1, period2 - period1);
     for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
       try {
         const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?period1=${period1}&period2=${period2}&interval=1d&includePrePost=false`;
@@ -144,14 +146,22 @@ export async function yahooDaily(symbol: string, period1: number, period2 = Math
           });
           if (!res.ok) throw new YahooError(`Yahoo Finance HTTP ${res.status}`, symbol);
           const value = parseYahooChart(symbol, await res.json());
-          cache.set(key, { expires: Date.now() + ttlFor("1d"), value });
-          return value;
+          const span = value.bars.length > 1 ? value.bars[value.bars.length - 1].time - value.bars[0].time : 0;
+          if (!best || span > (best.bars.length > 1 ? best.bars[best.bars.length - 1].time - best.bars[0].time : 0)) best = value;
+          if (span >= asked * 0.8) {
+            cache.set(key, { expires: Date.now() + ttlFor("1d"), value });
+            return value;
+          }
         } finally {
           clearTimeout(timer);
         }
       } catch (e) {
         last = e;
       }
+    }
+    if (best) {
+      cache.set(key, { expires: Date.now() + ttlFor("1d"), value: best });
+      return best;
     }
     throw last instanceof Error ? last : new YahooError("Yahoo Finance request failed", symbol);
   })().finally(() => inflight.delete(key));
