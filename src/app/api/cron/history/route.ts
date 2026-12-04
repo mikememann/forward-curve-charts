@@ -22,8 +22,18 @@ export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) return json({ ok: false, error: "unauthorized" }, 401);
   allowKvWrites(true);
-  const job = await takeHistoryJob();
+  const url = new URL(req.url);
+  const only = url.searchParams.get("id");
+  const mode = url.searchParams.get("mode") === "continuous" ? "continuous" : "contract";
+  const job = only
+    ? { id: only, mode: mode as "contract" | "continuous", index: -1, ticker: "" }
+    : await takeHistoryJob();
   if (!job) return json({ ok: true, skipped: "no-market" });
+  if (only) {
+    const named = findMarket(only);
+    if (!named) return json({ ok: false, error: "unknown market", id: only }, 404);
+    job.ticker = mode === "continuous" && named.continuous ? named.continuous : named.ticker;
+  }
   const market = findMarket(job.id);
   if (!market) {
     await advanceHistoryCursor(job.index);
@@ -48,7 +58,7 @@ export async function GET(req: Request) {
       splice: built.splice,
       contractLabel: built.contractLabel,
     });
-    await advanceHistoryCursor(job.index);
+    if (!only) await advanceHistoryCursor(job.index);
     const first = bars[0]?.time ?? null;
     const last = bars[bars.length - 1]?.time ?? null;
     return json({
@@ -63,7 +73,7 @@ export async function GET(req: Request) {
       wrote,
     });
   } catch (e) {
-    await advanceHistoryCursor(job.index);
+    if (!only) await advanceHistoryCursor(job.index);
     return json({ ok: false, id: job.id, ticker: job.ticker, error: e instanceof Error ? e.message : "build failed" }, 500);
   }
 }
