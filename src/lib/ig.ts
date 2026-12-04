@@ -28,15 +28,19 @@ let session: { cst: string; token: string } | null = null;
 let allowance: IgAllowance | null = null;
 
 export function igConfigured(): boolean {
-  return Boolean(process.env.IG_API_KEY && process.env.IG_USERNAME && process.env.IG_PASSWORD);
+  return Boolean(igEnv("IG_API_KEY") && igEnv("IG_USERNAME") && igEnv("IG_PASSWORD"));
 }
 
 export function currentAllowance(): IgAllowance | null {
   return allowance;
 }
 
+function igEnv(name: string): string {
+  return (process.env[name] ?? "").trim();
+}
+
 function host(): string {
-  return process.env.IG_ACC_TYPE === "DEMO" ? DEMO : LIVE;
+  return igEnv("IG_ACC_TYPE") === "DEMO" ? DEMO : LIVE;
 }
 
 function igFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -44,20 +48,31 @@ function igFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response
   return fetch(`${host()}${path}`, init);
 }
 
+async function igErrorCode(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { errorCode?: unknown };
+    if (typeof body.errorCode === "string" && /^error\.[a-z0-9.-]+$/i.test(body.errorCode)) return ` ${body.errorCode}`;
+  } catch {
+    /* IG sometimes returns an empty body. */
+  }
+  return "";
+}
+
 async function login(): Promise<void> {
   const res = await igCall("POST", "/session", igFetch, {
     headers: {
-      "X-IG-API-KEY": process.env.IG_API_KEY ?? "",
+      "X-IG-API-KEY": igEnv("IG_API_KEY"),
       VERSION: "2",
       "Content-Type": "application/json",
       Accept: "application/json",
+      "User-Agent": "MMCharts/1.0",
     },
     body: JSON.stringify({
-      identifier: process.env.IG_USERNAME ?? "",
-      password: process.env.IG_PASSWORD ?? "",
+      identifier: igEnv("IG_USERNAME"),
+      password: igEnv("IG_PASSWORD"),
     }),
   });
-  if (!res.ok) throw new Error(`IG login failed (${res.status}). Check the server credentials.`);
+  if (!res.ok) throw new Error(`IG login failed (${res.status}${await igErrorCode(res)}). Check the server credentials.`);
   const cst = res.headers.get("CST");
   const token = res.headers.get("X-SECURITY-TOKEN");
   if (!cst || !token) throw new Error("IG login did not return CST and X-SECURITY-TOKEN.");
@@ -70,7 +85,8 @@ async function authed(path: string, version: string, retry = true): Promise<Resp
   if (!current) throw new Error("IG session was not created.");
   const res = await igCall("GET", path, igFetch, {
     headers: {
-      "X-IG-API-KEY": process.env.IG_API_KEY ?? "",
+      "X-IG-API-KEY": igEnv("IG_API_KEY"),
+      "User-Agent": "MMCharts/1.0",
       CST: current.cst,
       "X-SECURITY-TOKEN": current.token,
       VERSION: version,
@@ -184,7 +200,14 @@ async function readPricePage(epic: string, params: URLSearchParams): Promise<{ b
   if (!res.ok) throw new Error(`IG prices failed (${res.status}) for ${epic}.`);
   const body = (await res.json()) as IgPricesBody;
   const parsed = parseIgPrices(body);
-  if (parsed.allowance) allowance = parsed.allowance;
+  if (parsed.allowance) {
+    allowance = parsed.allowance;
+    await writeStoredJson("ig:allowance:v1", {
+      remaining: parsed.allowance.remainingAllowance,
+      total: parsed.allowance.totalAllowance,
+      updatedAt: Math.floor(Date.now() / 1000),
+    });
+  }
   return { bars: parsed.bars, allowance: parsed.allowance, page: body.metadata?.pageData };
 }
 
