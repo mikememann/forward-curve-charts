@@ -272,11 +272,11 @@ async function loadFree(
     return { bars: loaded.bars, label: loaded.sourceLabel, warnings: [...loaded.warnings], exchangeName: null, currency: loaded.currency, shortName: loaded.instrumentName, infoNote: null, splice: null };
   }
   const span = YAHOO_PERIOD1[opts.ticker.toUpperCase()];
-  const fiveYears = Math.floor(Date.now() / 1000) - 5 * 365 * 86400;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const tenAgo = nowSec - Math.floor(10 * 365.25 * 86400);
+  const fiveYears = nowSec - 5 * 365 * 86400;
   const chart = tenYear
-    ? span
-      ? await yahooDaily(opts.ticker, span)
-      : await yahooChart(opts.ticker, "1d", wide ? "10y" : "6mo")
+    ? await yahooDaily(opts.ticker, wide ? (span ?? tenAgo) : nowSec - 200 * 86400)
     : span
       ? await yahooDaily(opts.ticker, Math.max(span, fiveYears))
       : await yahooChart(opts.ticker, "1d", "5y");
@@ -302,7 +302,8 @@ async function maybeContinuous(
   if (!continuous || continuous.toUpperCase() === opts.ticker.toUpperCase()) return { bars, note: null };
   if (yearsBack(bars, Math.floor(Date.now() / 1000)) >= (tenYear ? 9 : 2) || (!tenYear && bars.length >= 500)) return { bars, note: null };
   try {
-    const chart = await yahooChart(continuous, "1d", tenYear ? "10y" : "5y");
+    const olderStart = Math.floor(Date.now() / 1000) - Math.floor((tenYear ? 10 : 5) * 365.25 * 86400);
+    const chart = await yahooDaily(continuous, olderStart);
     const older = bucket(chart.bars, "1d");
     if (recentScale(bars, older) !== 1) {
       warnings.push(`${continuous} was not joined: its prices do not match ${opts.ticker} on the overlap.`);
