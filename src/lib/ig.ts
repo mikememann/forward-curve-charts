@@ -36,7 +36,17 @@ export function currentAllowance(): IgAllowance | null {
 }
 
 function igEnv(name: string): string {
-  return (process.env[name] ?? "").trim();
+  let value = (process.env[name] ?? "").trim().replace(/^\uFEFF/, "");
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    value = value.slice(1, -1).trim();
+  }
+  return value;
+}
+
+/** Counts only. The identifier itself is never included. */
+function identifierShape(value: string): string {
+  const other = value.replace(/[A-Za-z0-9._@+-]/g, "").length;
+  return `len=${value.length} at=${value.includes("@") ? 1 : 0} space=${/\s/.test(value) ? 1 : 0} other=${other}`;
 }
 
 let activeHost = LIVE;
@@ -91,19 +101,12 @@ async function openSession(base: string): Promise<string | null> {
 }
 
 async function login(): Promise<void> {
-  const explicit = igEnv("IG_ACC_TYPE");
-  const first = preferredHost();
-  const primary = await openSession(first);
-  if (!primary) return;
-  if (!explicit) {
-    const second = await openSession(first === LIVE ? DEMO : LIVE);
-    if (!second) return;
-    session = null;
-    activeHost = first;
-    throw new Error(`IG login failed (${primary}; ${second}). Check the server credentials.`);
-  }
+  activeHost = preferredHost();
+  const failure = await openSession(activeHost);
+  if (!failure) return;
   session = null;
-  throw new Error(`IG login failed (${primary}). Check the server credentials.`);
+  const shape = identifierShape(igEnv("IG_USERNAME"));
+  throw new Error(`IG login failed (${failure}; identifier ${shape}). Check the server credentials.`);
 }
 
 async function authed(path: string, version: string, retry = true): Promise<Response> {
