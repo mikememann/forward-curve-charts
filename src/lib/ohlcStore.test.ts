@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Bar } from "@/lib/types";
-import { barsToCsv, historySeries, mergePermanent, nextIceDelaySec, parseSeriesId, seriesId } from "@/lib/ohlcStore";
+import { barsToCsv, historySeries, kvWritesPaused, mergePermanent, nextIceDelaySec, parseSeriesId, rotationIndex, seriesId } from "@/lib/ohlcStore";
 
 function bar(day: string, close: number): Bar {
   const time = Date.parse(`${day}T00:00:00Z`) / 1000;
@@ -21,6 +21,12 @@ test("a shorter source cannot drop stored days", () => {
 test("the same overlap is not a change", () => {
   const stored = [bar("2026-12-01", 90), bar("2026-12-02", 91)];
   assert.equal(mergePermanent(stored, [bar("2026-12-02", 91)]).changed, false);
+});
+
+test("the write pause covers 4 Dec 2026 and the hour picks the series", () => {
+  assert.equal(kvWritesPaused(new Date("2026-12-04T14:40:00Z")), true);
+  assert.equal(kvWritesPaused(new Date("2026-12-05T00:00:00Z")), false);
+  assert.equal(rotationIndex(10, Date.parse("2026-12-05T15:00:00Z")), Date.parse("2026-12-05T15:00:00Z") / 3_600_000 % 10);
 });
 
 test("ice backoff doubles from 30 minutes and stops at a day", () => {

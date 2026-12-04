@@ -1,7 +1,9 @@
 import { allowKvWrites, onCloudflare } from "@/lib/barStore";
 import { cronShouldRun } from "@/lib/cachePolicy";
 import { json } from "@/lib/http";
+import { rebuildOhlcIndex } from "@/lib/ohlcDb";
 import { runOhlcUpdate } from "@/lib/ohlcJob";
+import { kvWritesPaused } from "@/lib/ohlcStore";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +21,11 @@ export async function GET(req: Request) {
   if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) return json({ ok: false, error: "unauthorized" }, 401);
   allowKvWrites(true);
   const url = new URL(req.url);
+  if (url.searchParams.get("index") === "1") {
+    const index = await rebuildOhlcIndex();
+    return json({ ok: true, index });
+  }
+  if (kvWritesPaused()) return json({ ok: true, skipped: "kv-write-pause", until: "2026-12-05T00:00:00Z" });
   const id = url.searchParams.get("id");
   const result = await runOhlcUpdate(id ? { marketId: id, mode: url.searchParams.get("mode"), ticker: url.searchParams.get("ticker") } : undefined);
   return json(result, result.ok ? 200 : 500);

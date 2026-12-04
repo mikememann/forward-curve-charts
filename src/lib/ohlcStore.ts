@@ -15,6 +15,17 @@ import type { Bar } from "@/lib/types";
  */
 
 export const OVERLAP_SEC = 4 * 86400;
+
+/** History writes stay off through the end of the day the write cap was hit. */
+export function kvWritesPaused(now = new Date()): boolean {
+  return now.toISOString().slice(0, 10) <= "2026-12-04";
+}
+
+/** Which series this hour owns. No cursor key, so a run does not write just to remember its place. */
+export function rotationIndex(length: number, nowMs: number): number {
+  if (length <= 0) return 0;
+  return Math.floor(nowMs / 3_600_000) % length;
+}
 /** A larger file is exported one year at a time so the response stays small. */
 export const CSV_FULL_MAX = 3000;
 
