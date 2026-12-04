@@ -135,7 +135,7 @@ function encodePane(p: PaneSettings): string {
   const view = p.view === "curve" ? "v" : "h";
   const type = p.chartType === "line" ? "l" : p.chartType === "ohlc" ? "o" : "k";
   const source = p.source === "ig" ? "i" : p.source === "free" ? "f" : "a";
-  const range = p.range === "3M" ? "3" : p.range === "6M" ? "6" : p.range === "1Y" ? "1" : p.range === "2Y" ? "2" : "0";
+  const range = p.range === "3M" ? "3" : p.range === "6M" ? "6" : p.range === "1Y" ? "1" : p.range === "2Y" ? "2" : p.range === "All" ? "A" : "0";
   return [p.marketId, p.timeframe, mode, view, type, p.logScale ? "1" : "0", maskOf(p.show), p.strip || "front", source, range].join(".");
 }
 
@@ -152,7 +152,7 @@ function decodePane(raw: string): PaneSettings | null {
     show: mask ? showOf(mask) : { ...DEFAULT_TOGGLES },
     strip: strip || "front",
     source: source === "i" ? "ig" : source === "f" ? "free" : "auto",
-    range: range === "3" ? "3M" : range === "6" ? "6M" : range === "1" ? "1Y" : range === "2" ? "2Y" : null,
+    range: range === "3" ? "3M" : range === "6" ? "6M" : range === "1" ? "1Y" : range === "2" ? "2Y" : range === "A" ? "All" : null,
   };
 }
 

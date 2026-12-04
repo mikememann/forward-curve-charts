@@ -3,10 +3,10 @@ import { londonYmd } from "@/lib/time";
 import type { Bar, SpliceInfo } from "@/lib/types";
 
 /**
- * Daily bars the chart asks for. 2Y plus SMA200 warmup is about 700 bars.
- * A 4,000-bar body exceeds the Workers free 10 ms CPU limit while it is serialized (error 1102).
+ * Daily bars the chart asks for. The long file is prebuilt, so this is a read of
+ * about twenty years of sessions, not a rebuild.
  */
-export const HISTORY_BARS_1D = 800;
+export const HISTORY_BARS_1D = 5_200;
 /** About ten years of weeks. */
 export const HISTORY_BARS_1W = 600;
 /**

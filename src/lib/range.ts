@@ -1,11 +1,12 @@
 import type { Timeframe } from "@/lib/types";
 
 /** Visible window ending at the latest bar. */
-export type RangePreset = "3M" | "6M" | "1Y" | "2Y";
+export type RangePreset = "3M" | "6M" | "1Y" | "2Y" | "All";
 
-export const RANGE_PRESETS: RangePreset[] = ["3M", "6M", "1Y", "2Y"];
+export const RANGE_PRESETS: RangePreset[] = ["3M", "6M", "1Y", "2Y", "All"];
 
 export function rangeStart(endUnix: number, preset: RangePreset): number {
+  if (preset === "All") return 1;
   const d = new Date(endUnix * 1000);
   if (preset === "3M") d.setUTCMonth(d.getUTCMonth() - 3);
   else if (preset === "6M") d.setUTCMonth(d.getUTCMonth() - 6);
