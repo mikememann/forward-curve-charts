@@ -5,6 +5,7 @@ import {
   expandBars,
   groupByYear,
   nextIceDelaySec,
+  kvWritesPaused,
   yearFingerprint,
   type HistorySeries,
 } from "@/lib/ohlcStore";
@@ -12,6 +13,7 @@ import type { Bar } from "@/lib/types";
 
 const META = (id: string) => `ohlc:v1:meta:${id}`;
 const YEAR = (id: string, year: number) => `ohlc:v1:y:${id}:${year}`;
+const INDEX = "ohlc:v1:index";
 const CURSOR = "ohlc:v1:cursor";
 const BACKOFF = "ohlc:v1:ice-backoff";
 
@@ -87,31 +89,57 @@ export async function readOhlcBars(id: string): Promise<{ meta: OhlcMeta | null;
   return { meta, bars };
 }
 
+let indexCache: { at: number; rows: CatalogRow[] } | null = null;
+
+function rowFromMeta(meta: OhlcMeta): CatalogRow {
+  return {
+    id: meta.id,
+    marketId: meta.marketId,
+    name: meta.name,
+    ticker: meta.ticker,
+    source: meta.source,
+    contract: meta.contract,
+    bars: meta.bars,
+    first: meta.first,
+    last: meta.last,
+    updatedAt: meta.updatedAt,
+  };
+}
+
+function readIndex(raw: unknown): CatalogRow[] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+  const series = (raw as { series?: unknown }).series;
+  if (!Array.isArray(series)) return [];
+  return series.filter((row): row is CatalogRow => !!row && typeof row === "object" && typeof (row as CatalogRow).id === "string");
+}
+
+/** One key. Requests do not list the namespace. */
 export async function readCatalog(): Promise<CatalogRow[]> {
+  if (indexCache && Date.now() - indexCache.at < 60_000) return indexCache.rows;
+  const rows = readIndex(await readStoredJson(INDEX));
+  indexCache = { at: Date.now(), rows };
+  return rows;
+}
+
+/** One list, from the cron, to fill the index after the per-series files already exist. */
+export async function rebuildOhlcIndex(): Promise<{ series: number; wrote: boolean }> {
   const keys = await listStoredKeys("ohlc:v1:meta:");
   const metas = await Promise.all(keys.map(async (key) => asMeta(await readStoredJson(key))));
-  const rows: CatalogRow[] = [];
-  for (const meta of metas) {
-    if (!meta) continue;
-    rows.push({
-      id: meta.id,
-      marketId: meta.marketId,
-      name: meta.name,
-      ticker: meta.ticker,
-      source: meta.source,
-      contract: meta.contract,
-      bars: meta.bars,
-      first: meta.first,
-      last: meta.last,
-      updatedAt: meta.updatedAt,
-    });
+  const series = metas.flatMap((meta) => (meta ? [rowFromMeta(meta)] : [])).sort((a, b) => a.id.localeCompare(b.id));
+  const current = readIndex(await readStoredJson(INDEX));
+  const same = current.length === series.length && current.every((row, i) => row.id === series[i]?.id && row.bars === series[i]?.bars && row.last === series[i]?.last);
+  if (same) {
+    indexCache = { at: Date.now(), rows: series };
+    return { series: series.length, wrote: false };
   }
-  rows.sort((a, b) => a.id.localeCompare(b.id));
-  return rows;
+  await writeStoredJson(INDEX, { series });
+  indexCache = { at: Date.now(), rows: series };
+  return { series: series.length, wrote: true };
 }
 
 /** Writes a year shard only when its fingerprint changed, and never replaces a year with fewer bars. */
 export async function saveOhlc(meta: Omit<OhlcMeta, "years" | "counts" | "fps" | "first" | "last" | "updatedAt" | "bars">, bars: Bar[]): Promise<number> {
+  if (kvWritesPaused()) return 0;
   const prev = await readOhlcMeta(meta.id);
   const grouped = groupByYear(bars);
   const years = [...grouped.keys()].sort((a, b) => a - b);
@@ -151,7 +179,24 @@ export async function saveOhlc(meta: Omit<OhlcMeta, "years" | "counts" | "fps" |
   }
   await writeStoredJson(META(meta.id), next);
   writes++;
+  writes += await upsertIndex(next);
   return writes;
+}
+
+async function upsertIndex(meta: OhlcMeta): Promise<number> {
+  const series = readIndex(await readStoredJson(INDEX));
+  const row = rowFromMeta(meta);
+  const index = series.findIndex((item) => item.id === row.id);
+  const prev = index === -1 ? null : series[index];
+  if (prev && prev.bars === row.bars && prev.first === row.first && prev.last === row.last && prev.source === row.source && prev.name === row.name) {
+    return 0;
+  }
+  if (index === -1) series.push(row);
+  else series[index] = row;
+  series.sort((a, b) => a.id.localeCompare(b.id));
+  await writeStoredJson(INDEX, { series });
+  indexCache = { at: Date.now(), rows: series };
+  return 1;
 }
 
 export async function readCursor(): Promise<number> {

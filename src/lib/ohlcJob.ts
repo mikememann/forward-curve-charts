@@ -2,8 +2,8 @@ import "server-only";
 import { readIgArchive } from "@/lib/igArchiveRun";
 import { loadSourceBars } from "@/lib/longHistory";
 import { findMarket, presentMarkets } from "@/lib/marketModel";
-import { clearIceBackoff, iceRetryAt, noteIce429, readCursor, readOhlcBars, saveOhlc, writeCursor } from "@/lib/ohlcDb";
-import { historySeries, mergePermanent, overlapFrom, seriesId, type HistorySeries } from "@/lib/ohlcStore";
+import { clearIceBackoff, iceRetryAt, noteIce429, readOhlcBars, saveOhlc } from "@/lib/ohlcDb";
+import { historySeries, mergePermanent, overlapFrom, rotationIndex, seriesId, type HistorySeries } from "@/lib/ohlcStore";
 import { readPrebuilt } from "@/lib/prebuiltHistory";
 import type { Bar } from "@/lib/types";
 
@@ -49,20 +49,16 @@ export async function runOhlcUpdate(spec?: { marketId: string; mode?: string | n
     contractTicker: market.contractTicker,
     intradayOnly: market.intradayOnly,
   })));
-  let index = 0;
   let row: HistorySeries | undefined;
   if (spec?.marketId) {
     row = list.find((item) => item.marketId === spec.marketId && (spec.ticker ? item.ticker === spec.ticker : spec.mode ? item.mode === spec.mode : item.mode !== "ig-archive"));
   } else {
-    index = await readCursor();
-    row = list[index % Math.max(list.length, 1)];
+    row = list[rotationIndex(list.length, Date.now())];
   }
   if (!row) {
     return { ok: false, id: spec?.marketId ?? "", name: "", ticker: spec?.ticker ?? "", fetched: "none", windowFrom: null, incoming: 0, bars: 0, from: null, to: null, wrote: false, kvWrites: 0, error: "unknown series" };
   }
-  const result = await updateOne(row);
-  if (!spec) await writeCursor(index + 1);
-  return result;
+  return updateOne(row);
 }
 
 async function updateOne(row: HistorySeries): Promise<OhlcRun> {

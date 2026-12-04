@@ -26,6 +26,7 @@ const RESOLUTION: Record<"15m" | "1h" | "1d", string> = {
 // which accept a JSON string or an already-parsed object and reject anything else.
 let session: { cst: string; token: string } | null = null;
 let allowance: IgAllowance | null = null;
+let allowanceWrittenAt = 0;
 
 export function igConfigured(): boolean {
   return Boolean(igEnv("IG_API_KEY") && igEnv("IG_USERNAME") && igEnv("IG_PASSWORD"));
@@ -232,11 +233,15 @@ async function readPricePage(epic: string, params: URLSearchParams): Promise<{ b
   const parsed = parseIgPrices(body);
   if (parsed.allowance) {
     allowance = parsed.allowance;
-    await writeStoredJson("ig:allowance:v1", {
-      remaining: parsed.allowance.remainingAllowance,
-      total: parsed.allowance.totalAllowance,
-      updatedAt: Math.floor(Date.now() / 1000),
-    });
+    const now = Date.now();
+    if (now - allowanceWrittenAt > 60 * 60_000) {
+      allowanceWrittenAt = now;
+      await writeStoredJson("ig:allowance:v1", {
+        remaining: parsed.allowance.remainingAllowance,
+        total: parsed.allowance.totalAllowance,
+        updatedAt: Math.floor(now / 1000),
+      });
+    }
   }
   return { bars: parsed.bars, allowance: parsed.allowance, page: body.metadata?.pageData };
 }
