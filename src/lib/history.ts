@@ -2,8 +2,11 @@ import { barsFromCache, decodeKv } from "@/lib/igParse";
 import { londonYmd } from "@/lib/time";
 import type { Bar, SpliceInfo } from "@/lib/types";
 
-/** Ten years of daily bars, including weekends for power and macro series. */
-export const HISTORY_BARS_1D = 4000;
+/**
+ * Daily bars the chart asks for. 2Y plus SMA200 warmup is about 700 bars.
+ * A 4,000-bar body exceeds the Workers free 10 ms CPU limit while it is serialized (error 1102).
+ */
+export const HISTORY_BARS_1D = 800;
 /** About ten years of weeks. */
 export const HISTORY_BARS_1W = 600;
 /**

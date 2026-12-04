@@ -4,9 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { barsFromCache, decodeKv } from "@/lib/igParse";
 import type { Bar } from "@/lib/types";
-import cocoaArchiveSeed from "../../data/ig-archive/CC.D.LCC.USS.IP.json";
-
-const COCOA_SEED_TEXT = JSON.stringify(cocoaArchiveSeed);
+async function cocoaSeedText(): Promise<{ text: string; value: unknown }> {
+  const mod = await import("../../data/ig-archive/CC.D.LCC.USS.IP.json");
+  const value = (mod as { default?: unknown }).default ?? mod;
+  return { text: JSON.stringify(value), value };
+}
 
 /**
  * Upstash / Vercel KV, or a file when those env vars are absent.
@@ -57,12 +59,13 @@ async function readCf(store: CfKv, key: string): Promise<unknown | null> {
   const text = await store.get(key);
   if (text == null) {
     if (key !== COCOA_SEED_KEY) return null;
+    const seed = await cocoaSeedText();
     try {
-      await writeCf(store, key, COCOA_SEED_TEXT);
+      await writeCf(store, key, seed.text);
     } catch {
       /* The bundled archive still answers this request. */
     }
-    return cocoaArchiveSeed;
+    return seed.value;
   }
   const parsed = decodeKv(text);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !("__parts" in parsed)) return parsed;

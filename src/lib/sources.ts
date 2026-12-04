@@ -194,19 +194,13 @@ async function loadEnergyCharts(): Promise<{ bars: Bar[]; instrumentName: string
 async function loadElexon(): Promise<{ bars: Bar[]; instrumentName: string | null }> {
   const bars: Bar[] = [];
   const today = new Date();
-  const windows: { from: string; to: string }[] = [];
-  for (let i = 0; i < 8; i++) {
-    const to = new Date(today.getTime() - i * 7 * 86_400_000);
-    const from = new Date(to.getTime() - 6 * 86_400_000);
-    windows.push({ from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) });
-  }
-  const chunks = await Promise.all(windows.map(async (w) => {
-    const url = `https://data.elexon.co.uk/bmrs/api/v1/balancing/pricing/market-index?from=${w.from}&to=${w.to}`;
-    const body = JSON.parse(await text(url)) as { data?: { startTime?: string; dataProvider?: string; price?: number }[] };
-    return body.data ?? [];
-  }));
+  // One week. Eight weeks of half-hours exceeds the Workers free 10 ms CPU limit (error 1102).
+  const to = today.toISOString().slice(0, 10);
+  const from = new Date(today.getTime() - 6 * 86_400_000).toISOString().slice(0, 10);
+  const url = `https://data.elexon.co.uk/bmrs/api/v1/balancing/pricing/market-index?from=${from}&to=${to}`;
+  const body = JSON.parse(await text(url)) as { data?: { startTime?: string; dataProvider?: string; price?: number }[] };
   const seen = new Set<string>();
-  for (const row of chunks.flat()) {
+  for (const row of body.data ?? []) {
     if (row.dataProvider !== "APXMIDP" || !row.startTime || typeof row.price !== "number") continue;
     const time = Date.parse(row.startTime) / 1000;
     if (!Number.isFinite(time) || seen.has(String(time))) continue;

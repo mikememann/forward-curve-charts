@@ -16,7 +16,7 @@ import { yahooChart, YahooError } from "@/lib/yahoo";
 export async function loadQuotes(extraTickers: string[] = [], page?: { offset: number; limit: number }): Promise<{ quotes: Quote[]; total: number; more: boolean }> {
   const views = presentMarkets();
   const offset = Math.max(0, page?.offset ?? 0);
-  const limit = Math.min(12, Math.max(1, page?.limit ?? 12));
+  const limit = Math.min(4, Math.max(1, page?.limit ?? 4));
   const slice = views.slice(offset, offset + limit);
   const main = await mapPool(slice, 4, (view) => quoteForView(view));
   const extras = offset === 0
@@ -124,6 +124,9 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     } catch (e) {
       return blank(view, e instanceof Error ? e.message : "Couldn't load");
     }
+  }
+  if (view.sourceKind === "special" && view.seriesId === "urea-me" && view.ticker) {
+    return buildQuote(view.ticker, { ...view, sourceKind: "yahoo", seriesId: null });
   }
   if (view.sourceKind === "special" && view.seriesId) {
     try {
