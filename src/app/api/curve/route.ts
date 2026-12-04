@@ -2,6 +2,7 @@ import { loadCurve } from "@/lib/curve";
 import { loadEuronextCurve } from "@/lib/euronext";
 import { loadIceBoard, loadIceCurve } from "@/lib/ice";
 import { bad, json } from "@/lib/http";
+import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { findCurve, findMarket } from "@/lib/marketModel";
 import { NextRequest } from "next/server";
 
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 export async function GET(req: NextRequest) {
+  await hydrateCloudflareSecrets();
   const id = req.nextUrl.searchParams.get("market")?.trim() ?? "";
   if (!id) return bad("market is required (brent, wti, ttf, hh, gold, wheat, corn, cocoa, sugar)");
   const def = findCurve(id);

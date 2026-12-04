@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { barsFromCache, decodeKv } from "@/lib/igParse";
 import type { Bar } from "@/lib/types";
+import cocoaArchiveSeed from "../../data/ig-archive/CC.D.LCC.USS.IP.json";
+
+const COCOA_SEED_TEXT = JSON.stringify(cocoaArchiveSeed);
 
 /**
  * Upstash / Vercel KV, or a file when those env vars are absent.
@@ -18,10 +21,16 @@ function kv(): { url: string; token: string } | null {
   return { url, token };
 }
 
-/** Request handlers must not write KV. The daily cron turns this on for its own invocation. */
-let writes = true;
+/** Null means "writes allowed except on Cloudflare". The cron opts in. */
+let writes: boolean | null = null;
 export function allowKvWrites(on: boolean): void {
   writes = on;
+}
+
+function canWrite(key: string): boolean {
+  if (key === COCOA_SEED_KEY || key.startsWith("ig:live-epic:")) return true;
+  if (writes !== null) return writes;
+  return !onCloudflare();
 }
 
 export function onCloudflare(): boolean {
@@ -42,10 +51,19 @@ async function cloudflareKv(): Promise<CfKv | null> {
 }
 
 const PART = 800_000;
+const COCOA_SEED_KEY = "ig:archive:v1:CC.D.LCC.USS.IP";
 
 async function readCf(store: CfKv, key: string): Promise<unknown | null> {
   const text = await store.get(key);
-  if (text == null) return null;
+  if (text == null) {
+    if (key !== COCOA_SEED_KEY) return null;
+    try {
+      await writeCf(store, key, COCOA_SEED_TEXT);
+    } catch {
+      /* The bundled archive still answers this request. */
+    }
+    return cocoaArchiveSeed;
+  }
   const parsed = decodeKv(text);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !("__parts" in parsed)) return parsed;
   const parts = Number((parsed as { __parts?: unknown }).__parts);
@@ -87,7 +105,7 @@ export async function writeStoredJson(key: string, value: unknown): Promise<void
   const payload = JSON.stringify(value);
   const cf = await cloudflareKv();
   if (cf) {
-    if (!writes) return;
+    if (!canWrite(key)) return;
     await writeCf(cf, key, payload);
     return;
   }

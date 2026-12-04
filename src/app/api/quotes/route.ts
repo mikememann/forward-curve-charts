@@ -1,11 +1,13 @@
 import { bad, json, TICKER_RE } from "@/lib/http";
 import { loadQuotes } from "@/lib/quotes";
+import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 20;
 
 export async function GET(req: NextRequest) {
+  await hydrateCloudflareSecrets();
   const extraRaw = req.nextUrl.searchParams.get("extra") ?? "";
   const extra = extraRaw
     .split(",")

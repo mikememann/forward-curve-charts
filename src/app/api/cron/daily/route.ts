@@ -3,6 +3,7 @@ import { cronShouldRun } from "@/lib/cachePolicy";
 import { refreshTtfCot } from "@/lib/cot";
 import { json } from "@/lib/http";
 import { runIgArchive } from "@/lib/igArchiveRun";
+import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 20;
@@ -12,6 +13,7 @@ export const maxDuration = 20;
  * Friday also stores the new TTF COT week. Preview deployments do nothing.
  */
 export async function GET(req: Request) {
+  await hydrateCloudflareSecrets();
   const cloudflare = onCloudflare();
   const cfCron = req.headers.get("x-cf-cron") === "1";
   if (cloudflare && !cfCron) return json({ ok: true, skipped: "not-scheduled" });
