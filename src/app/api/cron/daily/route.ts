@@ -1,3 +1,4 @@
+import { allowKvWrites, onCloudflare } from "@/lib/barStore";
 import { cronShouldRun } from "@/lib/cachePolicy";
 import { refreshTtfCot } from "@/lib/cot";
 import { json } from "@/lib/http";
@@ -11,6 +12,9 @@ export const maxDuration = 20;
  * Friday also stores the new TTF COT week. Preview deployments do nothing.
  */
 export async function GET(req: Request) {
+  const cloudflare = onCloudflare();
+  const cfCron = req.headers.get("x-cf-cron") === "1";
+  if (cloudflare && !cfCron) return json({ ok: true, skipped: "not-scheduled" });
   if (!cronShouldRun(process.env.VERCEL_ENV)) {
     return json({ ok: true, skipped: "not-production" });
   }
@@ -18,7 +22,8 @@ export async function GET(req: Request) {
   if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) {
     return json({ ok: false, error: "unauthorized" }, 401);
   }
-  const archive = await runIgArchive({ timeBudgetMs: 15_000 });
+  allowKvWrites(true);
+  const archive = await runIgArchive({ timeBudgetMs: cloudflare ? 8_000 : 15_000, maxPages: cloudflare ? 1 : undefined });
   let cot: { weeks: number; latest: number | null } | null = null;
   if (new Date().getUTCDay() === 5) {
     const bars = await refreshTtfCot();

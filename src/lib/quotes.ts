@@ -13,12 +13,17 @@ import { formatLondon, fxSessionReference, isStaleQuote } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 import { yahooChart, YahooError } from "@/lib/yahoo";
 
-export async function loadQuotes(extraTickers: string[] = []): Promise<Quote[]> {
+export async function loadQuotes(extraTickers: string[] = [], page?: { offset: number; limit: number }): Promise<{ quotes: Quote[]; total: number; more: boolean }> {
   const views = presentMarkets();
-  const main = await mapPool(views, 6, (view) => quoteForView(view));
-  const extras = extraTickers.filter((t) => !views.some((v) => v.ticker.toUpperCase() === t.toUpperCase() || v.continuous?.toUpperCase() === t.toUpperCase() || v.contractTicker?.toUpperCase() === t.toUpperCase()));
-  const custom = await mapPool(extras, 4, (ticker) => quoteForCustom(ticker));
-  return [...main, ...custom];
+  const offset = Math.max(0, page?.offset ?? 0);
+  const limit = Math.min(12, Math.max(1, page?.limit ?? 12));
+  const slice = views.slice(offset, offset + limit);
+  const main = await mapPool(slice, 4, (view) => quoteForView(view));
+  const extras = offset === 0
+    ? extraTickers.filter((t) => !views.some((v) => v.ticker.toUpperCase() === t.toUpperCase() || v.continuous?.toUpperCase() === t.toUpperCase() || v.contractTicker?.toUpperCase() === t.toUpperCase()))
+    : [];
+  const custom = await mapPool(extras.slice(0, 4), 4, (ticker) => quoteForCustom(ticker));
+  return { quotes: [...main, ...custom], total: views.length, more: offset + limit < views.length };
 }
 
 async function quoteForView(view: MarketView): Promise<Quote> {

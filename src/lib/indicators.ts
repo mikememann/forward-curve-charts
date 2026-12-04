@@ -87,6 +87,20 @@ export function lastSma(closes: number[], n: number): number | null {
  * Ichimoku need a high and a low, so they are left empty rather than
  * computed from a made-up range.
  */
+/** Above this, indicator math alone exceeds the Workers free 10 ms CPU budget. */
+export const SERVER_ENRICH_LIMIT = 400;
+
+export function stubIndicators(bars: Bar[]): EnrichedBar[] {
+  return bars.map((bar) => ({
+    ...bar,
+    sma20: null, sma50: null, sma200: null,
+    bbMid: null, bbUpper: null, bbLower: null,
+    rsi14: null, stochK: null, stochD: null,
+    atr14: null, macd: null, macdSignal: null, macdHist: null,
+    tenkan: null, kijun: null, spanA: null, spanB: null,
+  }));
+}
+
 export function enrich(bars: Bar[], opts?: { closeOnly?: boolean }): EnrichedBar[] {
   const close = bars.map((b) => b.close);
   const high = bars.map((b) => b.high);

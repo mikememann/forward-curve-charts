@@ -18,7 +18,56 @@ function kv(): { url: string; token: string } | null {
   return { url, token };
 }
 
+/** Request handlers must not write KV. The daily cron turns this on for its own invocation. */
+let writes = true;
+export function allowKvWrites(on: boolean): void {
+  writes = on;
+}
+
+export function onCloudflare(): boolean {
+  return typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
+}
+
+type CfKv = { get(key: string): Promise<string | null>; put(key: string, value: string): Promise<void> };
+
+async function cloudflareKv(): Promise<CfKv | null> {
+  if (!onCloudflare()) return null;
+  try {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const env = getCloudflareContext().env as { CHARTS_KV?: CfKv };
+    return env.CHARTS_KV ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const PART = 800_000;
+
+async function readCf(store: CfKv, key: string): Promise<unknown | null> {
+  const text = await store.get(key);
+  if (text == null) return null;
+  const parsed = decodeKv(text);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !("__parts" in parsed)) return parsed;
+  const parts = Number((parsed as { __parts?: unknown }).__parts);
+  if (!Number.isFinite(parts) || parts < 1) return parsed;
+  let all = "";
+  for (let i = 0; i < parts; i++) all += (await store.get(`${key}#${i}`)) ?? "";
+  return decodeKv(all);
+}
+
+async function writeCf(store: CfKv, key: string, payload: string): Promise<void> {
+  if (payload.length <= 900_000) {
+    await store.put(key, payload);
+    return;
+  }
+  const parts = Math.ceil(payload.length / PART);
+  await store.put(key, JSON.stringify({ __parts: parts }));
+  for (let i = 0; i < parts; i++) await store.put(`${key}#${i}`, payload.slice(i * PART, (i + 1) * PART));
+}
+
 export async function readStoredJson(key: string): Promise<unknown | null> {
+  const cf = await cloudflareKv();
+  if (cf) return readCf(cf, key);
   const store = kv();
   if (store) {
     const res = await fetch(`${store.url}/get/${encodeURIComponent(key)}`, {
@@ -36,6 +85,12 @@ export async function readStoredJson(key: string): Promise<unknown | null> {
 
 export async function writeStoredJson(key: string, value: unknown): Promise<void> {
   const payload = JSON.stringify(value);
+  const cf = await cloudflareKv();
+  if (cf) {
+    if (!writes) return;
+    await writeCf(cf, key, payload);
+    return;
+  }
   const store = kv();
   if (store) {
     await fetch(store.url, {

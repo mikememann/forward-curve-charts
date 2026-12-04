@@ -84,6 +84,8 @@ export interface OhlcResponse {
   sma200Daily: number | null;
   warnings: string[];
   bars: EnrichedBar[];
+  /** True when the worker skipped indicators so the browser can compute them. */
+  clientEnrich?: boolean;
   /** Which feed produced these bars. */
   priceSource?: "ig" | "free";
   igAllowance?: { remaining: number; total: number; expirySeconds: number } | null;
