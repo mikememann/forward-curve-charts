@@ -39,7 +39,13 @@ function igEnv(name: string): string {
   return (process.env[name] ?? "").trim();
 }
 
+let activeHost = LIVE;
+
 function host(): string {
+  return activeHost;
+}
+
+function preferredHost(): string {
   return igEnv("IG_ACC_TYPE") === "DEMO" ? DEMO : LIVE;
 }
 
@@ -48,17 +54,21 @@ function igFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response
   return fetch(`${host()}${path}`, init);
 }
 
-async function igErrorCode(res: Response): Promise<string> {
+async function igFailure(res: Response): Promise<string> {
+  const text = (await res.text()).trim();
+  if (/^error\.[a-z0-9.-]+$/i.test(text)) return `${res.status} ${text}`;
   try {
-    const body = (await res.json()) as { errorCode?: unknown };
-    if (typeof body.errorCode === "string" && /^error\.[a-z0-9.-]+$/i.test(body.errorCode)) return ` ${body.errorCode}`;
+    const body = JSON.parse(text) as { errorCode?: unknown };
+    if (typeof body.errorCode === "string" && /^[a-z0-9._-]{1,80}$/i.test(body.errorCode)) return `${res.status} ${body.errorCode}`;
+    const keys = Object.keys(body as object).filter((key) => /^[a-z0-9_-]{1,40}$/i.test(key)).slice(0, 6);
+    return keys.length ? `${res.status} keys=${keys.join(",")}` : String(res.status);
   } catch {
-    /* IG sometimes returns an empty body. */
+    return String(res.status);
   }
-  return "";
 }
 
-async function login(): Promise<void> {
+async function openSession(base: string): Promise<string | null> {
+  activeHost = base;
   const res = await igCall("POST", "/session", igFetch, {
     headers: {
       "X-IG-API-KEY": igEnv("IG_API_KEY"),
@@ -72,11 +82,28 @@ async function login(): Promise<void> {
       password: igEnv("IG_PASSWORD"),
     }),
   });
-  if (!res.ok) throw new Error(`IG login failed (${res.status}${await igErrorCode(res)}). Check the server credentials.`);
+  if (!res.ok) return igFailure(res);
   const cst = res.headers.get("CST");
   const token = res.headers.get("X-SECURITY-TOKEN");
-  if (!cst || !token) throw new Error("IG login did not return CST and X-SECURITY-TOKEN.");
+  if (!cst || !token) return `${res.status} no-tokens`;
   session = { cst, token };
+  return null;
+}
+
+async function login(): Promise<void> {
+  const explicit = igEnv("IG_ACC_TYPE");
+  const first = preferredHost();
+  const primary = await openSession(first);
+  if (!primary) return;
+  if (!explicit) {
+    const second = await openSession(first === LIVE ? DEMO : LIVE);
+    if (!second) return;
+    session = null;
+    activeHost = first;
+    throw new Error(`IG login failed (${primary}; ${second}). Check the server credentials.`);
+  }
+  session = null;
+  throw new Error(`IG login failed (${primary}). Check the server credentials.`);
 }
 
 async function authed(path: string, version: string, retry = true): Promise<Response> {
