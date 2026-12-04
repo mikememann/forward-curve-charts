@@ -193,16 +193,17 @@ export function ChartWorkspace() {
         const map: Record<string, Quote> = {};
         let offset = 0;
         let more = true;
-        while (more) {
-          const params = new URLSearchParams({ offset: String(offset), limit: "12" });
+        while (more && offset < 200) {
+          const params = new URLSearchParams({ offset: String(offset), limit: "4" });
           if (offset === 0 && extras) params.set("extra", extras);
           const res = await fetch(`/api/quotes?${params}`);
+          offset += 4;
+          if (!res.ok) continue;
           const body = (await res.json()) as { quotes?: Quote[]; more?: boolean; fetchedAt?: string };
-          if (stop || !body.quotes) return;
+          if (stop || !body.quotes) continue;
           for (const q of body.quotes) map[q.id] = q;
           setQuotes({ ...map });
           more = Boolean(body.more);
-          offset += 12;
         }
       } catch {
         /* leave the previous quotes; rows show an error only when the API returns one */
