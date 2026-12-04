@@ -1,0 +1,167 @@
+import type { Bar } from "@/lib/types";
+
+/**
+ * Permanent daily OHLC.
+ *
+ * One series per chart ticker. A contract roll does not reuse the old file:
+ * Chicago wheat ZWZ26.CBT stays stored when the chart moves to ZWH27.CBT, and
+ * the continuous file (ZW=F) is separate. TTF's chart file is TTF=F. Yahoo does
+ * not keep a long per-month TTF strip, so the IG month roll is not written into
+ * this file; the chart still joins the short live IG tail at request time.
+ * London cocoa's IG archive is its own series (IG points), not the ICE GBP/t file.
+ *
+ * Values are sharded by calendar year. A run merges new days and a few days of
+ * overlap, and it never deletes a stored day.
+ */
+
+export const OVERLAP_SEC = 4 * 86400;
+/** A larger file is exported one year at a time so the response stays small. */
+export const CSV_FULL_MAX = 3000;
+
+const PRIORITY = ["brent", "gold", "wti", "corn", "gbpusd", "wheat", "ttf", "ftse", "nvda", "bp", "gbpeur", "gbpzar", "cocoa", "sugar", "robusta", "us-cocoa", "sugar-11", "eurusd"];
+
+export interface SeriesRef {
+  id: string;
+  name: string;
+  ticker: string;
+  continuous: string | null;
+  contractTicker: string | null;
+  intradayOnly?: boolean;
+}
+
+export interface HistorySeries {
+  marketId: string;
+  ticker: string;
+  mode: "contract" | "continuous" | "ig-archive";
+  name: string;
+}
+
+export function seriesId(marketId: string, ticker: string): string {
+  return `${marketId}~${ticker}`;
+}
+
+export function parseSeriesId(raw: string): { marketId: string; ticker: string } | null {
+  const id = decodeURIComponent(raw).replace(/\.csv$/i, "");
+  const cut = id.indexOf("~");
+  if (cut <= 0 || cut === id.length - 1) return null;
+  return { marketId: id.slice(0, cut), ticker: id.slice(cut + 1) };
+}
+
+export function dayStamp(unix: number): string {
+  return new Date(unix * 1000).toISOString().slice(0, 10);
+}
+
+export function yearOf(unix: number): number {
+  return new Date(unix * 1000).getUTCFullYear();
+}
+
+export function overlapFrom(lastUnix: number): number {
+  return Math.max(0, lastUnix - OVERLAP_SEC);
+}
+
+/** First failure waits 30 minutes, then doubles, and stops at 24 hours. */
+export function nextIceDelaySec(fails: number): number {
+  const n = Math.max(1, Math.floor(fails));
+  return Math.min(24 * 3600, 30 * 60 * 2 ** Math.min(n - 1, 10));
+}
+
+/**
+ * Incoming days replace the same London day. Days the source did not return stay.
+ * An empty or shorter payload cannot shrink the file.
+ */
+export function mergePermanent(stored: Bar[], incoming: Bar[]): { bars: Bar[]; changed: boolean } {
+  if (!incoming.length) return { bars: stored, changed: false };
+  const map = new Map<string, Bar>();
+  for (const bar of stored) map.set(dayStamp(bar.time), bar);
+  let changed = false;
+  for (const bar of incoming) {
+    const key = dayStamp(bar.time);
+    const prev = map.get(key);
+    if (!prev || prev.time !== bar.time || prev.open !== bar.open || prev.high !== bar.high || prev.low !== bar.low || prev.close !== bar.close || prev.volume !== bar.volume) {
+      map.set(key, bar);
+      changed = true;
+    }
+  }
+  if (!changed) return { bars: stored, changed: false };
+  const bars = [...map.values()].sort((a, b) => a.time - b.time);
+  if (bars.length < stored.length) return { bars: stored, changed: false };
+  return { bars, changed };
+}
+
+export function groupByYear(bars: Bar[]): Map<number, Bar[]> {
+  const out = new Map<number, Bar[]>();
+  for (const bar of bars) {
+    const year = yearOf(bar.time);
+    const list = out.get(year);
+    if (list) list.push(bar);
+    else out.set(year, [bar]);
+  }
+  return out;
+}
+
+export function yearFingerprint(bars: Bar[]): string {
+  const first = bars[0];
+  const last = bars[bars.length - 1];
+  return `${bars.length}:${first?.time ?? 0}:${last?.time ?? 0}:${last?.open ?? 0}:${last?.close ?? 0}`;
+}
+
+export function historySeries(markets: SeriesRef[]): HistorySeries[] {
+  const ranked = markets.filter((market) => !market.intradayOnly && market.ticker);
+  ranked.sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id));
+  const rows: HistorySeries[] = [];
+  const seen = new Set<string>();
+  const add = (marketId: string, ticker: string, mode: HistorySeries["mode"], name: string) => {
+    if (!ticker || seen.has(seriesId(marketId, ticker))) return;
+    seen.add(seriesId(marketId, ticker));
+    rows.push({ marketId, ticker, mode, name });
+  };
+  for (const market of ranked) {
+    const continuous = market.continuous && market.ticker === market.continuous;
+    add(market.id, market.ticker, continuous ? "continuous" : "contract", continuous ? `${market.name} continuous` : market.name);
+    if (market.contractTicker && market.contractTicker !== market.ticker) {
+      add(market.id, market.contractTicker, "contract", market.name);
+    }
+    if (market.continuous && market.continuous !== market.ticker) {
+      add(market.id, market.continuous, "continuous", `${market.name} continuous`);
+    }
+  }
+  add("cocoa", "CC.D.LCC.USS.IP", "ig-archive", "London Cocoa IG archive");
+  return rows;
+}
+
+function rank(id: string): number {
+  const index = PRIORITY.indexOf(id);
+  return index === -1 ? PRIORITY.length : index;
+}
+
+function csvCell(value: string): string {
+  if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+  return value;
+}
+
+/** Oldest first. Source and contract are labels, never credentials. */
+export function barsToCsv(bars: Bar[], source: string, contract: string): string {
+  const src = csvCell(source);
+  const con = csvCell(contract);
+  let out = "date,open,high,low,close,volume,source,contract\n";
+  for (const bar of bars) {
+    out += `${dayStamp(bar.time)},${bar.open},${bar.high},${bar.low},${bar.close},${bar.volume},${src},${con}\n`;
+  }
+  return out;
+}
+
+export function compactBars(bars: Bar[]): number[][] {
+  return bars.map((bar) => [bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume]);
+}
+
+export function expandBars(raw: unknown): Bar[] {
+  if (!Array.isArray(raw)) return [];
+  const bars: Bar[] = [];
+  for (const row of raw) {
+    if (!Array.isArray(row) || row.length < 5) continue;
+    const [time, open, high, low, close, volume] = row;
+    if (typeof time !== "number" || typeof open !== "number" || typeof high !== "number" || typeof low !== "number" || typeof close !== "number") continue;
+    bars.push({ time, open, high, low, close, volume: typeof volume === "number" ? volume : 0 });
+  }
+  return bars;
+}

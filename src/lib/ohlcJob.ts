@@ -1,0 +1,168 @@
+import "server-only";
+import { readIgArchive } from "@/lib/igArchiveRun";
+import { loadSourceBars } from "@/lib/longHistory";
+import { findMarket, presentMarkets } from "@/lib/marketModel";
+import { clearIceBackoff, iceRetryAt, noteIce429, readCursor, readOhlcBars, saveOhlc, writeCursor } from "@/lib/ohlcDb";
+import { historySeries, mergePermanent, overlapFrom, seriesId, type HistorySeries } from "@/lib/ohlcStore";
+import { readPrebuilt } from "@/lib/prebuiltHistory";
+import type { Bar } from "@/lib/types";
+
+const COCOA_ARCHIVE = "CC.D.LCC.USS.IP";
+
+export interface OhlcRun {
+  ok: boolean;
+  id: string;
+  name: string;
+  ticker: string;
+  fetched: string;
+  windowFrom: string | null;
+  incoming: number;
+  bars: number;
+  from: string | null;
+  to: string | null;
+  wrote: boolean;
+  kvWrites: number;
+  error?: string;
+  retryAt?: string;
+}
+
+function since(bars: Bar[], fromUnix: number | null): Bar[] {
+  if (fromUnix == null) return bars;
+  const cut = fromUnix - 86_400;
+  return bars.filter((bar) => bar.time >= cut);
+}
+
+function stamp(unix: number | null): string | null {
+  return unix ? new Date(unix * 1000).toISOString().slice(0, 10) : null;
+}
+
+function isIce429(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("ICE HTTP 429");
+}
+
+export async function runOhlcUpdate(spec?: { marketId: string; mode?: string | null; ticker?: string | null }): Promise<OhlcRun> {
+  const list = historySeries(presentMarkets().map((market) => ({
+    id: market.id,
+    name: market.name,
+    ticker: market.ticker,
+    continuous: market.continuous,
+    contractTicker: market.contractTicker,
+    intradayOnly: market.intradayOnly,
+  })));
+  let index = 0;
+  let row: HistorySeries | undefined;
+  if (spec?.marketId) {
+    row = list.find((item) => item.marketId === spec.marketId && (spec.ticker ? item.ticker === spec.ticker : spec.mode ? item.mode === spec.mode : item.mode !== "ig-archive"));
+  } else {
+    index = await readCursor();
+    row = list[index % Math.max(list.length, 1)];
+  }
+  if (!row) {
+    return { ok: false, id: spec?.marketId ?? "", name: "", ticker: spec?.ticker ?? "", fetched: "none", windowFrom: null, incoming: 0, bars: 0, from: null, to: null, wrote: false, kvWrites: 0, error: "unknown series" };
+  }
+  const result = await updateOne(row);
+  if (!spec) await writeCursor(index + 1);
+  return result;
+}
+
+async function updateOne(row: HistorySeries): Promise<OhlcRun> {
+  const id = seriesId(row.marketId, row.ticker);
+  const stored = await readOhlcBars(id);
+  let incoming: Bar[] = [];
+  let fetched = "none";
+  let windowFrom: number | null = null;
+  const market = findMarket(row.marketId);
+  const base = {
+    id,
+    marketId: row.marketId,
+    name: row.name,
+    ticker: row.ticker,
+    source: stored.meta?.source || "Stored",
+    contract: stored.meta?.contract ?? row.ticker,
+    units: market?.units ?? stored.meta?.units ?? null,
+  };
+
+  if (row.mode === "ig-archive") {
+    incoming = (await readIgArchive(COCOA_ARCHIVE)).bars;
+    fetched = "ig-archive";
+    base.source = "IG archive";
+    base.contract = COCOA_ARCHIVE;
+  } else if (!stored.bars.length) {
+    const seeded = await readPrebuilt(row.marketId, row.ticker, "front");
+    if (seeded?.bars.length) {
+      incoming = seeded.bars;
+      fetched = "seed-prebuild";
+      base.source = seeded.sourceLabel || base.source;
+    }
+  }
+
+  const last = incoming[incoming.length - 1]?.time ?? stored.bars[stored.bars.length - 1]?.time ?? null;
+  const yahoo = !market || market.sourceKind === "yahoo";
+  const ice = market?.sourceKind === "ice" && row.mode !== "ig-archive";
+  let retryAt: string | undefined;
+  try {
+    if (ice) {
+      const wait = await iceRetryAt(row.marketId);
+      if (wait) {
+        fetched = "skipped-backoff";
+        retryAt = new Date(wait * 1000).toISOString();
+      } else {
+        windowFrom = last == null ? null : overlapFrom(last);
+        const loaded = await loadSourceBars({ market, ticker: row.ticker, strip: "front" }, null);
+        incoming = mergePermanent(incoming, since(loaded.bars, windowFrom)).bars;
+        fetched = fetched === "seed-prebuild" ? "seed-prebuild+ice" : windowFrom == null ? "ice" : "ice-tail";
+        base.source = loaded.label;
+        await clearIceBackoff(row.marketId);
+      }
+    } else if (yahoo && row.mode !== "ig-archive") {
+      windowFrom = last == null ? null : overlapFrom(last);
+      const loaded = await loadSourceBars({ market, ticker: row.ticker, strip: "front" }, windowFrom);
+      incoming = mergePermanent(incoming, since(loaded.bars, windowFrom)).bars;
+      fetched = fetched === "seed-prebuild" ? "seed-prebuild+tail" : windowFrom == null ? "full" : "tail";
+      base.source = loaded.label || base.source;
+    } else if (row.mode !== "ig-archive" && (last == null || Math.floor(Date.now() / 1000) - last > 3 * 86400)) {
+      const loaded = await loadSourceBars({ market, ticker: row.ticker, strip: "front" }, null);
+      incoming = mergePermanent(incoming, loaded.bars).bars;
+      fetched = last == null ? "full" : "refresh";
+      base.source = loaded.label || base.source;
+    } else if (fetched === "none") {
+      fetched = "held";
+    }
+  } catch (error) {
+    if (ice && isIce429(error)) {
+      const until = await noteIce429(row.marketId);
+      retryAt = new Date(until * 1000).toISOString();
+      if (!incoming.length && !stored.bars.length) {
+        return finish(row, stored.bars, [], "ice-429", null, 0, "ICE HTTP 429", retryAt);
+      }
+      fetched = `${fetched}+ice-429`;
+    } else if (!incoming.length && !stored.bars.length) {
+      return finish(row, [], [], fetched, windowFrom, 0, error instanceof Error ? error.message : "build failed");
+    }
+  }
+
+  const merged = mergePermanent(stored.bars, incoming);
+  const kvWrites = merged.changed ? await saveOhlc(base, merged.bars) : 0;
+  return finish(row, merged.bars, incoming, fetched, windowFrom, kvWrites, undefined, retryAt);
+}
+
+function finish(row: HistorySeries, bars: Bar[], incoming: Bar[], fetched: string, windowFrom: number | null, kvWrites: number, error?: string, retryAt?: string): OhlcRun {
+  const first = bars[0]?.time ?? null;
+  const last = bars[bars.length - 1]?.time ?? null;
+  return {
+    ok: !error,
+    id: seriesId(row.marketId, row.ticker),
+    name: row.name,
+    ticker: row.ticker,
+    fetched,
+    windowFrom: stamp(windowFrom),
+    incoming: incoming.length,
+    bars: bars.length,
+    from: stamp(first),
+    to: stamp(last),
+    wrote: kvWrites > 0,
+    kvWrites,
+    error,
+    retryAt,
+  };
+}
