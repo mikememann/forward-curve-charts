@@ -103,8 +103,7 @@ async function loadFred(id: string): Promise<{ bars: Bar[]; instrumentName: stri
 }
 
 async function loadBoe(code: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
-  const from = onCloudflare() ? "01/Jan/2021" : "01/Jan/1998";
-  const url = `https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&SeriesCodes=${encodeURIComponent(code)}&UsingCodes=Y&CSVF=TN&Datefrom=${from}&Dateto=now`;
+  const url = `https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&SeriesCodes=${encodeURIComponent(code)}&UsingCodes=Y&CSVF=TN&Datefrom=01/Jan/1998&Dateto=now`;
   const bars = parseBoeCsv(await text(url));
   if (!bars.length) throw new DataError(`Bank of England returned no observations for ${code}`, code);
   return { bars, instrumentName: code };
@@ -112,7 +111,7 @@ async function loadBoe(code: string): Promise<{ bars: Bar[]; instrumentName: str
 
 async function loadBundesbank(tenor: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
   const key = `D.I.ZST.ZI.EUR.S1311.B.A604.${tenor}.R.A.A._Z._Z.A`;
-  const start = onCloudflare() ? "&startPeriod=2021" : "";
+  const start = onCloudflare() ? "&startPeriod=2021-01-01" : "";
   const url = `https://api.statistiken.bundesbank.de/rest/data/BBSIS/${key}?format=csv${start}`;
   const bars = parseBundesbankCsv(await text(url));
   if (!bars.length) throw new DataError(`Bundesbank returned no observations for ${tenor}`, tenor);
