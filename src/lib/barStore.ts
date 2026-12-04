@@ -31,8 +31,10 @@ export function allowKvWrites(on: boolean): void {
 
 function canWrite(key: string): boolean {
   if (key === COCOA_SEED_KEY || key === "ig:allowance:v1" || key.startsWith("ig:live-epic:")) return true;
+  // The archive backfill is cron-only. Chart caches are small enough to store on a request.
+  if (onCloudflare() && key.startsWith("ig:archive:")) return writes === true;
   if (writes !== null) return writes;
-  return !onCloudflare();
+  return true;
 }
 
 export function onCloudflare(): boolean {

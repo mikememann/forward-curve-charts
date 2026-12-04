@@ -1,5 +1,27 @@
+import { curveSpreads, trimCurve } from "@/lib/curveMath";
 import { enrich } from "@/lib/indicators";
 import type { CurveResponse, OhlcResponse } from "@/lib/types";
+
+/** Cloudflare's 1102 page is HTML. Reading it with res.json() throws "Unexpected token '<'". */
+export async function readApiJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  const start = text.trimStart();
+  if (!start || start.startsWith("<")) {
+    if (text.includes("1102") || text.includes("exceeded resource")) {
+      throw new Error("Cloudflare stopped this request (error 1102, the worker ran out of CPU). Retry in a moment.");
+    }
+    throw new Error(`The server returned a page instead of data (HTTP ${res.status}).`);
+  }
+  let body: T & { error?: string };
+  try {
+    body = JSON.parse(text) as T & { error?: string };
+  } catch {
+    throw new Error(`The server returned data that is not JSON (HTTP ${res.status}).`);
+  }
+  if (!res.ok) throw new Error(body.error || `Request failed (HTTP ${res.status}).`);
+  if (body.error && !("bars" in (body as object)) && !("points" in (body as object))) throw new Error(body.error);
+  return body;
+}
 
 function ttlFor(url: string): number {
   if (/timeframe=1[dw]/.test(url) || url.includes("/api/curve")) return 10 * 60_000;
@@ -24,8 +46,7 @@ export function fetchOhlc(url: string): Promise<OhlcResponse> {
   if (pending) return pending;
   const job = fetch(url)
     .then(async (res) => {
-      const body = (await res.json()) as OhlcResponse;
-      if (!res.ok) throw new Error(body.error || "Couldn't load this symbol");
+      const body = await readApiJson<OhlcResponse>(res);
       if (body.clientEnrich && body.bars?.length) {
         body.bars = enrich(body.bars);
         body.clientEnrich = false;
@@ -43,13 +64,26 @@ export function fetchCurve(marketId: string): Promise<CurveResponse> {
   if (hit && hit.exp > Date.now()) return Promise.resolve(hit.body);
   const pending = curveInflight.get(marketId);
   if (pending) return pending;
-  const job = fetch(`/api/curve?market=${encodeURIComponent(marketId)}`)
-    .then(async (res) => {
-      const body = (await res.json()) as CurveResponse;
-      if (!res.ok) throw new Error(body.error || "Couldn't load the curve");
-      curveCache.set(marketId, { exp: Date.now() + ttlFor("/api/curve"), body });
-      return body;
-    })
+  const job = (async () => {
+    let offset = 0;
+    let acc: CurveResponse | null = null;
+    for (let guard = 0; guard < 12; guard++) {
+      const res = await fetch(`/api/curve?market=${encodeURIComponent(marketId)}&offset=${offset}&limit=4`);
+      const body = await readApiJson<CurveResponse & { more?: boolean }>(res);
+      if (!acc) acc = { ...body, points: [...body.points], gaps: [...(body.gaps ?? [])] };
+      else {
+        acc.points.push(...body.points);
+        acc.gaps.push(...(body.gaps ?? []));
+      }
+      if (!body.more) break;
+      offset += body.points.length || 4;
+    }
+    if (!acc) throw new Error("Couldn't load the curve");
+    acc.points = trimCurve(acc.points);
+    acc.spreads = curveSpreads(acc.points);
+    curveCache.set(marketId, { exp: Date.now() + ttlFor("/api/curve"), body: acc });
+    return acc;
+  })()
     .finally(() => curveInflight.delete(marketId));
   curveInflight.set(marketId, job);
   return job;

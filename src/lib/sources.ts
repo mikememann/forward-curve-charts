@@ -2,7 +2,7 @@ import "server-only";
 import * as xlsx from "xlsx";
 import type { Market, SourceKind } from "@/config/markets";
 import { bar, bucket, fitFrequency, parseDay, parseMonthCode } from "@/lib/aggregate";
-import { readStoredBars, readStoredText, writeStoredBars, writeStoredText } from "@/lib/barStore";
+import { onCloudflare, readStoredBars, readStoredText, writeStoredBars, writeStoredText } from "@/lib/barStore";
 import { parseBoeCsv, parseBundesbankCsv, parseFredCsv } from "@/lib/parseTables";
 import { DataError } from "@/lib/errors";
 import type { Bar, Timeframe } from "@/lib/types";
@@ -103,7 +103,8 @@ async function loadFred(id: string): Promise<{ bars: Bar[]; instrumentName: stri
 }
 
 async function loadBoe(code: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
-  const url = `https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&SeriesCodes=${encodeURIComponent(code)}&UsingCodes=Y&CSVF=TN&Datefrom=01/Jan/1998&Dateto=now`;
+  const from = onCloudflare() ? "01/Jan/2021" : "01/Jan/1998";
+  const url = `https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&SeriesCodes=${encodeURIComponent(code)}&UsingCodes=Y&CSVF=TN&Datefrom=${from}&Dateto=now`;
   const bars = parseBoeCsv(await text(url));
   if (!bars.length) throw new DataError(`Bank of England returned no observations for ${code}`, code);
   return { bars, instrumentName: code };
@@ -111,7 +112,8 @@ async function loadBoe(code: string): Promise<{ bars: Bar[]; instrumentName: str
 
 async function loadBundesbank(tenor: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
   const key = `D.I.ZST.ZI.EUR.S1311.B.A604.${tenor}.R.A.A._Z._Z.A`;
-  const url = `https://api.statistiken.bundesbank.de/rest/data/BBSIS/${key}?format=csv`;
+  const start = onCloudflare() ? "&startPeriod=2021" : "";
+  const url = `https://api.statistiken.bundesbank.de/rest/data/BBSIS/${key}?format=csv${start}`;
   const bars = parseBundesbankCsv(await text(url));
   if (!bars.length) throw new DataError(`Bundesbank returned no observations for ${tenor}`, tenor);
   return { bars, instrumentName: `BBSIS ${tenor}` };
@@ -258,7 +260,8 @@ export async function loadEnergyDaily(): Promise<Bar[]> {
   if (spansTenYears && tailFresh) return cached;
   const end = new Date();
   const windows: { from: Date; to: Date }[] = [];
-  for (let i = 0; i < 40; i++) {
+  const windowCount = onCloudflare() ? 2 : 40;
+  for (let i = 0; i < windowCount; i++) {
     const to = new Date(end.getTime() - i * 90 * 86400000);
     const from = new Date(to.getTime() - 90 * 86400000);
     windows.push({ from, to });
@@ -322,7 +325,8 @@ export async function loadElexonDaily(): Promise<Bar[]> {
       fromSec,
     });
   }
-  const deadline = nowMs + (done === "1" ? 8_000 : 28_000);
+  if (onCloudflare()) windows.splice(4);
+  const deadline = nowMs + (onCloudflare() ? 2_000 : done === "1" ? 8_000 : 28_000);
   const found: Bar[] = [];
   let finished = true;
   for (let i = 0; i < windows.length; i += 8) {

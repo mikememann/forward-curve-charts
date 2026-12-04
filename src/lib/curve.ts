@@ -8,9 +8,13 @@ import { yahooChart } from "@/lib/yahoo";
 
 const DAY = 86_400;
 
-export async function loadCurve(def: CurveDef, now = new Date()): Promise<CurveResponse> {
+export async function loadCurve(def: CurveDef, now = new Date(), page?: { offset: number; limit: number }): Promise<CurveResponse & { more?: boolean }> {
   if (!def.spec) throw new Error(`No Yahoo contract spec for ${def.id}`);
-  const contracts = curveContractList(def.spec, def.count + 2, now);
+  const all = curveContractList(def.spec, def.count + 2, now);
+  const offset = Math.max(0, page?.offset ?? 0);
+  const limit = page?.limit ?? all.length;
+  const contracts = all.slice(offset, offset + limit);
+  const more = offset + contracts.length < all.length;
   const nowSec = Math.floor(now.getTime() / 1000);
   const fetched = await mapPool(contracts, 6, async (c) => {
     try {
@@ -45,7 +49,7 @@ export async function loadCurve(def: CurveDef, now = new Date()): Promise<CurveR
     };
   });
 
-  const trimmed = trimCurve(points);
+  const pointsOut = more || offset > 0 ? points : trimCurve(points);
   return {
     id: def.id,
     name: def.name,
@@ -55,9 +59,10 @@ export async function loadCurve(def: CurveDef, now = new Date()): Promise<CurveR
     delayNote: "Futures settlements on Yahoo are typically delayed 10–30 minutes. Each point is that contract's latest daily bar, timestamped on the point.",
     fetchedAt: now.toISOString(),
     note: def.note,
-    points: trimmed,
+    points: pointsOut,
     gaps,
-    spreads: curveSpreads(trimmed),
+    spreads: more || offset > 0 ? [] : curveSpreads(pointsOut),
+    more,
   };
 }
 

@@ -10,7 +10,7 @@ import { Watchlist, type CustomSymbol } from "@/components/Watchlist";
 import { buildNotices } from "@/lib/notices";
 import { ChartPane, type PaneHandle, type PaneSnapshot } from "@/components/ChartPane";
 import { allCurves, presentMarkets, type MarketView } from "@/lib/marketModel";
-import { fetchCurve } from "@/lib/clientCache";
+import { fetchCurve, readApiJson } from "@/lib/clientCache";
 import { decodeLayout, encodeLayout, setLayoutCount, singleLayout, type DeskLayout, type LayoutCount, type PaneSettings } from "@/lib/layout";
 import { newId, riskReward, type Drawing, type TradeDrawing } from "@/lib/drawings";
 import { formatChange, formatPct, formatPrice } from "@/lib/format";
@@ -237,9 +237,8 @@ export function ChartWorkspace() {
       compareIds.map(async (id, i) => {
         const m = listed.find((x) => x.id === id);
         const sym = m?.ticker ?? id.replace(/^custom:/, "");
-        const res = await fetch(`/api/ohlc?ticker=${encodeURIComponent(sym)}&timeframe=${timeframe}&bars=400`, { signal: ctrl.signal });
-        const body = (await res.json()) as OhlcResponse;
-        if (!res.ok) throw new Error(body.error || sym);
+        const res = await fetch(`/api/ohlc?ticker=${encodeURIComponent(sym)}&timeframe=${timeframe}&bars=400&source=free`, { signal: ctrl.signal });
+        const body = await readApiJson<OhlcResponse>(res);
         return { ticker: sym, color: COMPARE_COLORS[i % COMPARE_COLORS.length], bars: body.bars.map((b) => ({ time: b.time, close: b.close })) };
       }),
     )

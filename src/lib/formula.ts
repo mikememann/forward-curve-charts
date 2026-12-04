@@ -16,7 +16,7 @@ export async function loadFormula(formula: string, timeframe: Timeframe, bars?: 
   const legs = await Promise.all(ids.map(async (id) => {
     const market = findMarket(id);
     if (!market) throw new DataError(`Unknown series '${id}'. Use a market id such as brent, wti or us-10y.`);
-    const payload = await loadOhlc({ ticker: market.ticker, timeframe, bars: 2000, market });
+    const payload = await loadOhlc({ ticker: market.ticker, timeframe, bars: 800, market, source: "free" });
     return { id, payload };
   }));
   const daily = legs.every((leg) => medianGap(leg.payload.bars.map((b) => b.time)) >= 20 * 3600);

@@ -1,5 +1,5 @@
 import "server-only";
-import { readStoredBars, writeStoredBars } from "@/lib/barStore";
+import { onCloudflare, readStoredBars, writeStoredBars } from "@/lib/barStore";
 import { curveSpreads, trimCurve } from "@/lib/curveMath";
 import { DataError } from "@/lib/errors";
 import type { Bar, CurveResponse } from "@/lib/types";
@@ -19,12 +19,13 @@ export interface EnxContract {
 }
 
 export async function loadEuronextContinuous(symbol: "EBM" | "EMA"): Promise<{ bars: Bar[]; rolls: string[] }> {
-  const contracts = await loadEuronextContracts(symbol);
+  const loadedContracts = await loadEuronextContracts(symbol);
+  const contracts = onCloudflare() ? loadedContracts.slice(0, 4) : loadedContracts;
   const histories: { contract: EnxContract; bars: Bar[] }[] = [];
   for (const contract of contracts) {
     const bars = await loadEuronextHistory(symbol, contract.md);
     if (bars.length) histories.push({ contract, bars });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    if (!onCloudflare()) await new Promise((resolve) => setTimeout(resolve, 400));
   }
   if (!histories.length) throw new DataError(`Euronext returned no ${symbol} settlements`, symbol);
   const byTime = new Map<number, { md: string; bar: Bar }>();
