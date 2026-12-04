@@ -1,5 +1,5 @@
 import "server-only";
-import { readStoredJson, writeStoredJson } from "@/lib/barStore";
+import { listStoredKeys, readStoredJson, writeStoredJson } from "@/lib/barStore";
 import {
   compactBars,
   expandBars,
@@ -12,7 +12,6 @@ import type { Bar } from "@/lib/types";
 
 const META = (id: string) => `ohlc:v1:meta:${id}`;
 const YEAR = (id: string, year: number) => `ohlc:v1:y:${id}:${year}`;
-const CATALOG = "ohlc:v1:catalog";
 const CURSOR = "ohlc:v1:cursor";
 const BACKOFF = "ohlc:v1:ice-backoff";
 
@@ -89,11 +88,26 @@ export async function readOhlcBars(id: string): Promise<{ meta: OhlcMeta | null;
 }
 
 export async function readCatalog(): Promise<CatalogRow[]> {
-  const raw = await readStoredJson(CATALOG);
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
-  const series = (raw as { series?: unknown }).series;
-  if (!Array.isArray(series)) return [];
-  return series.filter((row): row is CatalogRow => !!row && typeof row === "object" && typeof (row as CatalogRow).id === "string");
+  const keys = await listStoredKeys("ohlc:v1:meta:");
+  const metas = await Promise.all(keys.map(async (key) => asMeta(await readStoredJson(key))));
+  const rows: CatalogRow[] = [];
+  for (const meta of metas) {
+    if (!meta) continue;
+    rows.push({
+      id: meta.id,
+      marketId: meta.marketId,
+      name: meta.name,
+      ticker: meta.ticker,
+      source: meta.source,
+      contract: meta.contract,
+      bars: meta.bars,
+      first: meta.first,
+      last: meta.last,
+      updatedAt: meta.updatedAt,
+    });
+  }
+  rows.sort((a, b) => a.id.localeCompare(b.id));
+  return rows;
 }
 
 /** Writes a year shard only when its fingerprint changed, and never replaces a year with fewer bars. */
@@ -137,34 +151,7 @@ export async function saveOhlc(meta: Omit<OhlcMeta, "years" | "counts" | "fps" |
   }
   await writeStoredJson(META(meta.id), next);
   writes++;
-  writes += await upsertCatalog(next);
   return writes;
-}
-
-async function upsertCatalog(meta: OhlcMeta): Promise<number> {
-  const series = await readCatalog();
-  const row: CatalogRow = {
-    id: meta.id,
-    marketId: meta.marketId,
-    name: meta.name,
-    ticker: meta.ticker,
-    source: meta.source,
-    contract: meta.contract,
-    bars: meta.bars,
-    first: meta.first,
-    last: meta.last,
-    updatedAt: meta.updatedAt,
-  };
-  const index = series.findIndex((item) => item.id === row.id);
-  const prev = index === -1 ? null : series[index];
-  if (prev && prev.bars === row.bars && prev.first === row.first && prev.last === row.last && prev.source === row.source && prev.name === row.name) {
-    return 0;
-  }
-  if (index === -1) series.push(row);
-  else series[index] = row;
-  series.sort((a, b) => a.id.localeCompare(b.id));
-  await writeStoredJson(CATALOG, { series });
-  return 1;
 }
 
 export async function readCursor(): Promise<number> {

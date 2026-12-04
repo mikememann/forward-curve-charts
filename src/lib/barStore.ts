@@ -41,7 +41,11 @@ export function onCloudflare(): boolean {
   return typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 }
 
-type CfKv = { get(key: string): Promise<string | null>; put(key: string, value: string): Promise<void> };
+type CfKv = {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string): Promise<void>;
+  list?(opts: { prefix?: string; cursor?: string; limit?: number }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>;
+};
 
 async function cloudflareKv(): Promise<CfKv | null> {
   if (!onCloudflare()) return null;
@@ -86,6 +90,22 @@ async function writeCf(store: CfKv, key: string, payload: string): Promise<void>
   const parts = Math.ceil(payload.length / PART);
   await store.put(key, JSON.stringify({ __parts: parts }));
   for (let i = 0; i < parts; i++) await store.put(`${key}#${i}`, payload.slice(i * PART, (i + 1) * PART));
+}
+
+export async function listStoredKeys(prefix: string): Promise<string[]> {
+  const cf = await cloudflareKv();
+  if (cf?.list) {
+    const names: string[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await cf.list({ prefix, cursor, limit: 100 });
+      for (const key of page.keys) names.push(key.name);
+      if (page.list_complete || !page.cursor) break;
+      cursor = page.cursor;
+    }
+    return names;
+  }
+  return [];
 }
 
 export async function readStoredJson(key: string): Promise<unknown | null> {
