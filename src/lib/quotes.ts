@@ -4,6 +4,8 @@ import { quote as iceFrontQuote } from "@/lib/ice";
 import { resolveContract } from "@/lib/contracts";
 import { loadEuronextContinuous } from "@/lib/euronext";
 import { loadExtra } from "@/lib/extraSeries";
+import { readOhlcBars } from "@/lib/ohlcDb";
+import { seriesId } from "@/lib/ohlcStore";
 import { loadSplice } from "@/lib/spliceSeries";
 import { loadExternal } from "@/lib/sources";
 import { bucketBars } from "@/lib/bucket";
@@ -155,6 +157,11 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     } catch (e) {
       return blank(view, e instanceof DataError ? e.message : e instanceof Error ? e.message : "Couldn't load");
     }
+  }
+  if (view.sourceKind === "fred" && view.nativeFrequency === "1mo" && view.ticker) {
+    const stored = await readOhlcBars(seriesId(view.id, view.ticker));
+    if (!stored.bars.length) return blank(view, `${view.name} is filled by the hourly job and is not stored yet.`);
+    return lastQuote(view, "FRED", stored.bars, "previous month");
   }
   if (view.sourceKind !== "yahoo") {
     try {

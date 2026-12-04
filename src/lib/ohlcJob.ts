@@ -120,6 +120,8 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
       incoming = mergePermanent(incoming, since(loaded.bars, windowFrom)).bars;
       fetched = fetched === "seed-prebuild" ? "seed-prebuild+tail" : windowFrom == null ? "full" : "tail";
       base.source = loaded.label || base.source;
+    } else if (row.mode !== "ig-archive" && stored.bars.length && stored.meta && Math.floor(Date.now() / 1000) - stored.meta.updatedAt < 86_400) {
+      fetched = "held";
     } else if (row.mode !== "ig-archive" && (last == null || Math.floor(Date.now() / 1000) - last > 3 * 86400)) {
       const loaded = await loadSourceBars({ market, ticker: row.ticker, strip: "front" }, null);
       incoming = mergePermanent(incoming, loaded.bars).bars;
