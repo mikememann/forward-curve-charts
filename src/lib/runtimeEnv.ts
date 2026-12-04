@@ -20,7 +20,7 @@ export async function hydrateCloudflareSecrets(): Promise<void> {
     const env = getCloudflareContext().env as Record<string, unknown>;
     for (const name of NAMES) {
       const value = env[name];
-      if (typeof value === "string" && value) process.env[name] = value;
+      if (typeof value === "string" && value.trim()) process.env[name] = value.trim();
     }
   } catch {
     /* Called outside a request. */

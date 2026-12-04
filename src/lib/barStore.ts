@@ -30,7 +30,7 @@ export function allowKvWrites(on: boolean): void {
 }
 
 function canWrite(key: string): boolean {
-  if (key === COCOA_SEED_KEY || key.startsWith("ig:live-epic:")) return true;
+  if (key === COCOA_SEED_KEY || key === "ig:allowance:v1" || key.startsWith("ig:live-epic:")) return true;
   if (writes !== null) return writes;
   return !onCloudflare();
 }
