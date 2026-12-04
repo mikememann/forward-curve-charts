@@ -1,6 +1,6 @@
 import "server-only";
 import { bucket } from "@/lib/aggregate";
-import { readStoredJson, writeStoredJson } from "@/lib/barStore";
+import { onCloudflare, readStoredJson, writeStoredJson } from "@/lib/barStore";
 import { DataError } from "@/lib/errors";
 import {
   CLOSE_ONLY_NOTE,
@@ -263,7 +263,14 @@ async function loadFree(
     return { bars: loaded.bars, label: loaded.sourceLabel, warnings: [...loaded.warnings], exchangeName: null, currency: loaded.currency, shortName: loaded.instrumentName, infoNote: null, splice: null };
   }
   const span = YAHOO_PERIOD1[opts.ticker.toUpperCase()];
-  const chart = span ? await yahooDaily(opts.ticker, span) : await yahooChart(opts.ticker, "1d", full ? "10y" : "6mo");
+  const fiveYears = Math.floor(Date.now() / 1000) - 5 * 365 * 86400;
+  const chart = onCloudflare()
+    ? span
+      ? await yahooDaily(opts.ticker, Math.max(span, fiveYears))
+      : await yahooChart(opts.ticker, "1d", "5y")
+    : span
+      ? await yahooDaily(opts.ticker, span)
+      : await yahooChart(opts.ticker, "1d", full ? "10y" : "6mo");
   return {
     bars: bucket(chart.bars, "1d"),
     label: "Yahoo Finance",
@@ -283,9 +290,9 @@ async function maybeContinuous(
 ): Promise<{ bars: Bar[]; note: string | null }> {
   const continuous = opts.market?.continuous;
   if (!continuous || continuous.toUpperCase() === opts.ticker.toUpperCase()) return { bars, note: null };
-  if (yearsBack(bars, Math.floor(Date.now() / 1000)) >= 9) return { bars, note: null };
+  if (yearsBack(bars, Math.floor(Date.now() / 1000)) >= (onCloudflare() ? 2 : 9) || (onCloudflare() && bars.length >= 500)) return { bars, note: null };
   try {
-    const chart = await yahooChart(continuous, "1d", "10y");
+    const chart = await yahooChart(continuous, "1d", onCloudflare() ? "5y" : "10y");
     const older = bucket(chart.bars, "1d");
     if (recentScale(bars, older) !== 1) {
       warnings.push(`${continuous} was not joined: its prices do not match ${opts.ticker} on the overlap.`);
@@ -318,7 +325,8 @@ async function maybeIg(
   const remaining = currentAllowance()?.remainingAllowance ?? null;
   const low = remaining != null && remaining < IG_LOW_ALLOWANCE;
   try {
-    const rolled = await loadRolledIgBars(market.igEpic, "1d", low ? IG_TAIL_BARS : IG_MAX_BARS["1d"], { allowDeep: !low });
+    const short = low || onCloudflare();
+    const rolled = await loadRolledIgBars(market.igEpic, "1d", short ? IG_TAIL_BARS : IG_MAX_BARS["1d"], { allowDeep: !short });
     const loaded = { bars: rolled.bars, deep: rolled.deep };
     if (rolled.rollUnix && rolled.previousEpic) warnings.push(rollLabel(rolled.previousEpic, rolled.epic, rolled.rollUnix));
     if (!loaded.bars.length) {
@@ -333,7 +341,9 @@ async function maybeIg(
     const first = loaded.bars[0]?.time;
     const from = first ? new Date(first * 1000).toISOString().slice(0, 10) : "the first IG bar";
     const scaled = scale === 1 ? "" : `, divided by ${scale} to match ${market.units}`;
-    if (loaded.deep) {
+    if (onCloudflare()) {
+      warnings.push(`IG OHLC covers the last ${loaded.bars.length} sessions${scaled}. Earlier bars are ${freeLabel} closes.`);
+    } else if (loaded.deep) {
       warnings.push(`IG OHLC covers ${loaded.bars.length} sessions from ${from}${scaled}. Earlier bars are ${freeLabel} closes.`);
     } else {
       warnings.push(`IG allowance is low${remaining == null ? "" : ` (${remaining} left)`}, so only the last ${loaded.bars.length} IG sessions are joined${scaled}. Earlier bars stay on ${freeLabel}.`);

@@ -1,6 +1,6 @@
 import "server-only";
 import * as xlsx from "xlsx";
-import { readStoredBars, readStoredJson, writeStoredBars, writeStoredJson } from "@/lib/barStore";
+import { onCloudflare, readStoredBars, readStoredJson, writeStoredBars, writeStoredJson } from "@/lib/barStore";
 import { loadIceCocoaCot, loadIceSugarCot, loadTtfCot } from "@/lib/cot";
 import { DataError } from "@/lib/errors";
 import { loadExternal } from "@/lib/sources";
@@ -188,10 +188,10 @@ async function loadGilt(): Promise<LoadedExtra> {
   const cached = await readStoredBars(key);
   const meta = await readStoredJson(`${key}:meta`);
   const savedAt = meta && typeof meta === "object" && typeof (meta as { savedAt?: unknown }).savedAt === "number" ? (meta as { savedAt: number }).savedAt : 0;
-  if (cached.length > 1000 && Date.now() / 1000 - savedAt < 3 * 86_400) {
+  if (cached.length > (onCloudflare() ? 200 : 1000) && Date.now() / 1000 - savedAt < 3 * 86_400) {
     return plain("UK 1y fitted spot", "%", cached, giltNote());
   }
-  const bars = cached.length > 1000 ? [...cached] : await giltArchive();
+  const bars = onCloudflare() ? [] : cached.length > 1000 ? [...cached] : await giltArchive();
   const latest = await giltZip("https://www.bankofengland.co.uk/-/media/boe/files/statistics/yield-curves/latest-yield-curve-data.zip");
   const map = new Map<number, Bar>();
   for (const bar of [...bars, ...latest]) map.set(bar.time, bar);

@@ -2,6 +2,7 @@ import { loadCurve } from "@/lib/curve";
 import { loadEuronextCurve } from "@/lib/euronext";
 import { loadIceBoard, loadIceCurve } from "@/lib/ice";
 import { bad, json } from "@/lib/http";
+import { onCloudflare } from "@/lib/barStore";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { findCurve, findMarket } from "@/lib/marketModel";
 import { NextRequest } from "next/server";
@@ -47,7 +48,10 @@ export async function GET(req: NextRequest) {
       });
       return json(curve, 200, "curve");
     }
-    const curve = await loadCurve(def);
+    const offset = Math.max(0, Number(req.nextUrl.searchParams.get("offset") ?? "0") || 0);
+    const limitRaw = req.nextUrl.searchParams.get("limit");
+    const limit = limitRaw == null ? (onCloudflare() ? 4 : 40) : Math.min(8, Math.max(1, Number(limitRaw) || 4));
+    const curve = await loadCurve(def, new Date(), { offset, limit });
     return json(curve, 200, "curve");
   } catch (e) {
     const message = e instanceof Error ? e.message : "Couldn't load the curve";
