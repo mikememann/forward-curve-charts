@@ -114,7 +114,7 @@ export function ChartWorkspace() {
       const id = url.get("m") || prefs?.marketId || "brent";
       const base = singleLayout(id, tf === "15m" || tf === "1h" || tf === "1d" || tf === "1w" ? tf : prefs?.timeframe || "1h");
       const picked = presentMarkets().find((m) => m.id === id);
-      if (picked?.sourceKind === "ice") base.panes[0].chartType = "line";
+      if (picked?.sourceKind === "ice" || picked?.nativeFrequency === "1mo") base.panes[0].chartType = "line";
       else if (prefs?.chartType) base.panes[0].chartType = prefs.chartType;
       if (prefs?.logScale) base.panes[0].logScale = true;
       if (prefs?.show) base.panes[0].show = { ...DEFAULT_TOGGLES, ...prefs.show };
@@ -280,7 +280,7 @@ export function ChartWorkspace() {
       view: p.view === "curve" && m && !m.curveId ? "chart" : p.view,
       strip: "front",
       source: "auto",
-      chartType: m?.sourceKind === "splice" || (m?.sourceKind === "ice" && !m.igEpic) ? "line" : p.chartType,
+      chartType: m?.sourceKind === "splice" || m?.nativeFrequency === "1mo" || (m?.sourceKind === "ice" && !m.igEpic) ? "line" : p.chartType,
     }), true);
   }
 

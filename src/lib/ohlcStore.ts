@@ -18,7 +18,7 @@ export const OVERLAP_SEC = 4 * 86400;
 /** A larger file is exported one year at a time so the response stays small. */
 export const CSV_FULL_MAX = 3000;
 
-const PRIORITY = ["brent", "gold", "wti", "corn", "gbpusd", "wheat", "ttf", "ftse", "nvda", "bp", "gbpeur", "gbpzar", "cocoa", "sugar", "robusta", "us-cocoa", "sugar-11", "eurusd"];
+const PRIORITY = ["brent", "gold", "wti", "corn", "gbpusd", "wheat", "ttf", "ftse", "nvda", "bp", "gbpeur", "gbpzar", "cocoa", "sugar", "robusta", "us-cocoa", "sugar-11", "eurusd", "ez-pmi", "uk-pmi"];
 
 export interface SeriesRef {
   id: string;
