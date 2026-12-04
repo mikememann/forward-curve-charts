@@ -108,6 +108,47 @@ export async function listStoredKeys(prefix: string): Promise<string[]> {
   return [];
 }
 
+/** The stored text, with no JSON.parse. Chart responses are returned as this string. */
+export async function readStoredRaw(key: string): Promise<string | null> {
+  const cf = await cloudflareKv();
+  if (cf) return cf.get(key);
+  const store = kv();
+  if (store) {
+    const res = await fetch(`${store.url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${store.token}` },
+    });
+    if (!res.ok) return null;
+    const body = await res.text();
+    return body || null;
+  }
+  try {
+    return await readFile(fileFor(key), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+export async function writeStoredRaw(key: string, payload: string): Promise<void> {
+  const cf = await cloudflareKv();
+  if (cf) {
+    if (!canWrite(key)) return;
+    await cf.put(key, payload);
+    return;
+  }
+  const store = kv();
+  if (store) {
+    await fetch(store.url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${store.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(["SET", key, payload]),
+    });
+    return;
+  }
+  const file = fileFor(key);
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, payload);
+}
+
 export async function readStoredJson(key: string): Promise<unknown | null> {
   const cf = await cloudflareKv();
   if (cf) return readCf(cf, key);

@@ -1,0 +1,65 @@
+/**
+ * A daily chart body stored as one JSON string.
+ * A request returns that string. It does not parse the bars or build them again.
+ * Range buttons only change the visible window, so one body covers 3M through All.
+ */
+
+export function readyKey(seriesId: string): string {
+  return `ohlc:v1:ready:${seriesId}`;
+}
+
+export interface ReadyHeader {
+  ticker: string;
+  marketId: string;
+  name: string;
+  currency: string | null;
+  units: string | null;
+  pence: boolean;
+  instrumentName: string | null;
+  exchange: string | null;
+  contractLabel: string | null;
+  continuous: boolean;
+  proxyNote: string | null;
+  infoNote: string | null;
+  exactness: string | null;
+  licence: string | null;
+  attribution: string | null;
+  source: string;
+  delayNote: string;
+  warnings: string[];
+  sma200Daily: number | null;
+  fetchedAt: string;
+}
+
+/** Compact rows are [time, open, high, low, close, volume], oldest first. */
+export function chartReadyJson(header: ReadyHeader, rows: number[][]): string {
+  const last = rows[rows.length - 1];
+  const lastBarUnix = last ? last[0] : null;
+  const body = {
+    ...header,
+    timeframe: "1d",
+    times: "Europe/London",
+    lastBarUnix,
+    quoteTimeUnix: lastBarUnix,
+    ageSeconds: lastBarUnix == null ? null : Math.max(0, Math.round(Date.now() / 1000 - lastBarUnix)),
+    lastPrice: last ? last[4] : null,
+    stale: false,
+    staleReason: null,
+    clientEnrich: true,
+    priceSource: "free",
+  };
+  const head = JSON.stringify(body);
+  const parts = new Array<string>(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    parts[i] = `{"time":${row[0]},"open":${row[1]},"high":${row[2]},"low":${row[3]},"close":${row[4]},"volume":${row[5] ?? 0}}`;
+  }
+  return `${head.slice(0, -1)},"bars":[${parts.join(",")}]}`;
+}
+
+export function sma200(rows: number[][]): number | null {
+  if (rows.length < 200) return null;
+  let sum = 0;
+  for (let i = rows.length - 200; i < rows.length; i++) sum += rows[i][4];
+  return sum / 200;
+}
