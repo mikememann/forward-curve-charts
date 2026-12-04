@@ -18,8 +18,8 @@
   "kv_namespaces": [
     {
       "binding": "CHARTS_KV",
-      // Create a Workers KV namespace named charts and paste its id here.
-      "id": "00000000000000000000000000000001"
+      // Workers KV namespace "charts".
+      "id": "bea019a082a9483484afa47f173a9f69"
     }
   ],
   "triggers": {
