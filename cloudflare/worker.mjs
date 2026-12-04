@@ -16,8 +16,10 @@ export default {
     }
     return response;
   },
-  async scheduled(_event, env, ctx) {
-    const request = new Request("https://forward-curve-charts.forward-curve.workers.dev/api/cron/daily", {
+  async scheduled(event, env, ctx) {
+    const cron = typeof event?.cron === "string" ? event.cron : "";
+    const path = cron.startsWith("15 ") ? "/api/cron/history" : "/api/cron/daily";
+    const request = new Request(`https://forward-curve-charts.forward-curve.workers.dev${path}`, {
       headers: { "x-cf-cron": "1" },
     });
     ctx.waitUntil(next.fetch(request, env, ctx));

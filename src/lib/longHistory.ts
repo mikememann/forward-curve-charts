@@ -27,6 +27,7 @@ import { loadElexonDaily, loadEnergyDaily, loadExternal } from "@/lib/sources";
 import { yahooDaily } from "@/lib/yahoo";
 import type { Bar, SpliceInfo } from "@/lib/types";
 import { yahooChart } from "@/lib/yahoo";
+import { depthNote, readPrebuilt, type PrebuiltSeries } from "@/lib/prebuiltHistory";
 
 const FRESH_SEC = 45 * 60;
 
@@ -74,6 +75,8 @@ export async function buildDailyHistory(opts: {
   ticker: string;
   source: "auto" | "ig" | "free";
   strip: string | null;
+  /** "full" rebuilds about 10 years. Chart requests use the prebuilt file. */
+  depth?: "full" | "serve";
 }): Promise<BuiltDaily> {
   const market = opts.market;
   if (market?.intradayOnly) {
@@ -87,6 +90,12 @@ export async function buildDailyHistory(opts: {
       `${market.name} is off until ${market.requiresEnv} is set. No figure is shown without that key.`,
       market.seriesId ?? market.id,
     );
+  }
+
+  const full = opts.depth === "full" || !onCloudflare();
+  if (!full && market) {
+    const pre = await readPrebuilt(market.id, opts.ticker, opts.strip || "front");
+    if (pre) return servePrebuilt(opts, pre);
   }
 
   // Free bars only. The IG tail is applied after the read, so Auto, Free and IG do not share one baked series.
@@ -110,12 +119,12 @@ export async function buildDailyHistory(opts: {
     freeLabel = cached.freeLabel;
     sourceLabel = cached.sourceLabel;
   } else {
-    const free = await loadFree(opts, !cached);
+    const free = await loadFree(opts, full || !cached, full);
     warnings = [...free.warnings];
     if (continuousNote) warnings.push(continuousNote);
     bars = cached ? stitchByDay(cached.bars, free.bars) : free.bars;
     if (!cached) {
-      const extended = await maybeContinuous(opts, bars, warnings);
+      const extended = await maybeContinuous(opts, bars, warnings, full);
       bars = extended.bars;
       continuousNote = extended.note;
     }
@@ -126,9 +135,8 @@ export async function buildDailyHistory(opts: {
     shortName = free.shortName ?? shortName;
     infoNote = free.infoNote ?? infoNote;
     splice = free.splice ?? splice;
-    if (yearsBack(bars, now) < 9) {
-      warnings.push(`No 10-year daily file for this market. The series starts ${bars[0] ? new Date(bars[0].time * 1000).toISOString().slice(0, 10) : "empty"}.`);
-    }
+    const note = depthNote(bars, now);
+    if (note && !warnings.includes(note)) warnings.push(note);
     const blob: CachedHistory = {
       bars,
       freeLabel,
@@ -143,7 +151,7 @@ export async function buildDailyHistory(opts: {
       infoNote,
       splice,
     };
-    if (bars.length) await writeStoredJson(key, blob);
+    if (bars.length && opts.depth !== "full") await writeStoredJson(key, blob);
   }
 
   if (opts.source !== "free") {
@@ -177,7 +185,8 @@ export async function buildDailyHistory(opts: {
 
 async function loadFree(
   opts: { market: MarketView | null; ticker: string; strip: string | null },
-  full: boolean,
+  wide: boolean,
+  tenYear: boolean,
 ): Promise<{ bars: Bar[]; label: string; warnings: string[]; exchangeName: string | null; currency: string | null; shortName: string | null; infoNote: string | null; splice: SpliceInfo | null }> {
   const market = opts.market;
   if (market?.sourceKind === "splice" && market.seriesId) {
@@ -264,13 +273,13 @@ async function loadFree(
   }
   const span = YAHOO_PERIOD1[opts.ticker.toUpperCase()];
   const fiveYears = Math.floor(Date.now() / 1000) - 5 * 365 * 86400;
-  const chart = onCloudflare()
+  const chart = tenYear
     ? span
-      ? await yahooDaily(opts.ticker, Math.max(span, fiveYears))
-      : await yahooChart(opts.ticker, "1d", "5y")
-    : span
       ? await yahooDaily(opts.ticker, span)
-      : await yahooChart(opts.ticker, "1d", full ? "10y" : "6mo");
+      : await yahooChart(opts.ticker, "1d", wide ? "10y" : "6mo")
+    : span
+      ? await yahooDaily(opts.ticker, Math.max(span, fiveYears))
+      : await yahooChart(opts.ticker, "1d", "5y");
   return {
     bars: bucket(chart.bars, "1d"),
     label: "Yahoo Finance",
@@ -287,12 +296,13 @@ async function maybeContinuous(
   opts: { market: MarketView | null; ticker: string },
   bars: Bar[],
   warnings: string[],
+  tenYear: boolean,
 ): Promise<{ bars: Bar[]; note: string | null }> {
   const continuous = opts.market?.continuous;
   if (!continuous || continuous.toUpperCase() === opts.ticker.toUpperCase()) return { bars, note: null };
-  if (yearsBack(bars, Math.floor(Date.now() / 1000)) >= (onCloudflare() ? 2 : 9) || (onCloudflare() && bars.length >= 500)) return { bars, note: null };
+  if (yearsBack(bars, Math.floor(Date.now() / 1000)) >= (tenYear ? 9 : 2) || (!tenYear && bars.length >= 500)) return { bars, note: null };
   try {
-    const chart = await yahooChart(continuous, "1d", onCloudflare() ? "5y" : "10y");
+    const chart = await yahooChart(continuous, "1d", tenYear ? "10y" : "5y");
     const older = bucket(chart.bars, "1d");
     if (recentScale(bars, older) !== 1) {
       warnings.push(`${continuous} was not joined: its prices do not match ${opts.ticker} on the overlap.`);
@@ -353,6 +363,71 @@ async function maybeIg(
     warnings.push(`IG tail did not load (${e instanceof Error ? e.message : "request failed"}). Showing ${freeLabel}.`);
     return { bars, usedIg: false };
   }
+}
+
+/** Join the KV archive only. Does not call IG. */
+export async function mergeStoredIgArchive(market: MarketView | null, bars: Bar[], warnings: string[], freeLabel: string): Promise<Bar[]> {
+  if (!market?.igEpic || !bars.length) return bars;
+  const rolled = await loadRolledIgBars(market.igEpic, "1d", IG_TAIL_BARS, { allowDeep: false, archiveOnly: true });
+  if (!rolled.bars.length) return bars;
+  const scale = recentScale(rolled.bars, bars) ?? inferScale(rolled.bars, bars);
+  if (scale == null) {
+    warnings.push(`The IG archive was not joined onto ${freeLabel}: it is not a stable multiple of ${market.units}.`);
+    return bars;
+  }
+  const from = rolled.bars[0] ? new Date(rolled.bars[0].time * 1000).toISOString().slice(0, 10) : "the first bar";
+  const scaled = scale === 1 ? "" : `, divided by ${scale} to match ${market.units}`;
+  warnings.push(`IG archive covers ${rolled.bars.length} sessions from ${from}${scaled}.`);
+  return stitchByDay(bars, scaleBars(rolled.bars, scale));
+}
+
+async function servePrebuilt(
+  opts: { market: MarketView | null; ticker: string; source: "auto" | "ig" | "free"; strip: string | null },
+  pre: PrebuiltSeries,
+): Promise<BuiltDaily> {
+  const market = opts.market;
+  let bars = pre.bars;
+  const now = Math.floor(Date.now() / 1000);
+  const lastTime = bars[bars.length - 1]?.time ?? 0;
+  if ((!market || market.sourceKind === "yahoo" || market.sourceKind == null) && now - lastTime > 3 * 86_400) {
+    try {
+      const chart = await yahooChart(opts.ticker, "1d", "1mo");
+      bars = stitchByDay(bars, bucket(chart.bars, "1d"));
+    } catch {
+      /* The stored file still answers. */
+    }
+  }
+  const warnings = [...pre.warnings];
+  const note = depthNote(bars, now);
+  if (note && !warnings.some((line) => line.startsWith("This daily history starts"))) warnings.push(note);
+  let sourceLabel = pre.sourceLabel;
+  const archiveJoined = pre.warnings.some((line) => line.startsWith("IG archive covers"));
+  if (opts.source !== "free" && !archiveJoined) {
+    const joined = await maybeIg(opts, bars, warnings, pre.freeLabel);
+    bars = joined.bars;
+    if (joined.usedIg) sourceLabel = `${pre.freeLabel} + IG`;
+  }
+  const closeOnly = seriesIsCloseOnly(bars);
+  if (closeOnly && !warnings.includes(CLOSE_ONLY_NOTE)) warnings.push(CLOSE_ONLY_NOTE);
+  const ice = market?.sourceKind === "ice" ? await iceMeta(market, opts.strip) : null;
+  const last = bars[bars.length - 1];
+  return {
+    bars,
+    warnings,
+    sourceLabel,
+    units: market?.units ?? pre.units,
+    quoteTime: last?.time ?? null,
+    shortName: ice?.shortName ?? pre.shortName ?? opts.ticker,
+    exchangeName: market?.sourceKind === "ice" ? "ICE Futures Europe" : pre.exchangeName,
+    regularMarketPrice: last?.close ?? null,
+    currency: pre.currency,
+    contractLabel: ice?.contractLabel ?? pre.contractLabel,
+    iceContracts: ice?.contracts ?? null,
+    iceStrip: ice?.strip ?? null,
+    closeOnly,
+    infoNote: pre.infoNote,
+    splice: pre.splice,
+  };
 }
 
 async function iceMeta(market: MarketView | null, strip: string | null): Promise<{ contracts: IceListItem[]; contractLabel: string | null; strip: string; shortName: string | null } | null> {

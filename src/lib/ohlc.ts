@@ -12,10 +12,10 @@ import { rollLabel } from "@/lib/igEpic";
 import { currentAllowance, igConfigured } from "@/lib/ig";
 import { loadRolledIgBars } from "@/lib/igSeries";
 import { loadIceSeries } from "@/lib/ice";
-import { SERVER_ENRICH_LIMIT, enrich, lastSma, stubIndicators } from "@/lib/indicators";
+import { SERVER_ENRICH_LIMIT, enrich, lastSma } from "@/lib/indicators";
 import { chooseFeed } from "@/lib/sourceChain";
 import { formatLondon, isStaleQuote } from "@/lib/time";
-import type { Bar, OhlcResponse, Timeframe } from "@/lib/types";
+import type { Bar, EnrichedBar, OhlcResponse, Timeframe } from "@/lib/types";
 import { yahooChart, YahooError } from "@/lib/yahoo";
 
 const RANGE: Record<Timeframe, string> = {
@@ -60,7 +60,7 @@ export async function loadOhlc(opts: {
   let { ticker, timeframe } = opts;
   const market = opts.market === undefined ? findMarketByTicker(ticker) : opts.market;
   const deepDaily = market?.id === "dated-brent" || market?.id === "uk-1y" || market?.ticker === "CPO=F" || market?.ticker === "DBA" || market?.ticker === "DBE";
-  const want = deepDaily && !onCloudflare() ? 15_000 : clamp(opts.bars ?? defaultBars(timeframe), 20, onCloudflare() ? 800 : 5000);
+  const want = deepDaily && !onCloudflare() ? 15_000 : clamp(opts.bars ?? defaultBars(timeframe), 20, onCloudflare() ? 6_000 : 15_000);
   const warnings: string[] = [];
   if (timeframe === "1d" || timeframe === "1w" || market?.sourceKind === "splice") {
     if (market?.sourceKind === "splice" && (timeframe === "15m" || timeframe === "1h")) {
@@ -400,7 +400,7 @@ function pack(
   },
 ): OhlcResponse {
   const clientEnrich = rawBars.length > SERVER_ENRICH_LIMIT;
-  const bars = clientEnrich ? stubIndicators(rawBars) : enrich(rawBars, { closeOnly: seriesIsCloseOnly(rawBars) });
+  const bars: EnrichedBar[] = clientEnrich ? (rawBars as EnrichedBar[]) : enrich(rawBars, { closeOnly: seriesIsCloseOnly(rawBars) });
   if (seriesIsCloseOnly(bars) && !ctx.warnings.includes(CLOSE_ONLY_NOTE)) ctx.warnings.push(CLOSE_ONLY_NOTE);
   const last = bars[bars.length - 1];
   const lastBarUnix = last?.time ?? null;

@@ -24,7 +24,7 @@ export async function loadRolledIgBars(
   catalogEpic: string,
   timeframe: "15m" | "1h" | "1d",
   want: number,
-  opts?: { allowDeep?: boolean },
+  opts?: { allowDeep?: boolean; archiveOnly?: boolean },
 ): Promise<RolledIg> {
   const epic = await resolveLiveEpic(catalogEpic);
   const previousEpic = epic === catalogEpic ? null : catalogEpic;
@@ -39,7 +39,7 @@ export async function loadRolledIgBars(
   let fromArchive = next.length > 0;
   let deep = fromArchive;
   let allowance = currentAllowance();
-  if (!next.length) {
+  if (!next.length && !opts?.archiveOnly) {
     const loaded = await loadIgBars(epic, timeframe, want, { allowDeep: opts?.allowDeep ?? true });
     next = loaded.bars;
     allowance = loaded.allowance ?? allowance;
