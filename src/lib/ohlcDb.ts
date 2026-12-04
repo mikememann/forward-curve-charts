@@ -1,11 +1,15 @@
 import "server-only";
-import { listStoredKeys, readStoredJson, writeStoredJson } from "@/lib/barStore";
+import { listStoredKeys, readStoredJson, readStoredRaw, writeStoredJson, writeStoredRaw } from "@/lib/barStore";
+import { chartReadyJson, readyKey, sma200 } from "@/lib/chartReady";
+import { CLOSE_ONLY_NOTE } from "@/lib/history";
+import { delayNoteFor, findMarket } from "@/lib/marketModel";
 import {
   compactBars,
   expandBars,
   groupByYear,
-  nextIceDelaySec,
   kvWritesPaused,
+  nextIceDelaySec,
+  seriesId,
   yearFingerprint,
   type HistorySeries,
 } from "@/lib/ohlcStore";
@@ -180,7 +184,65 @@ export async function saveOhlc(meta: Omit<OhlcMeta, "years" | "counts" | "fps" |
   await writeStoredJson(META(meta.id), next);
   writes++;
   writes += await upsertIndex(next);
+  if (await writeChartReady(next.marketId, next.ticker, compactBars(bars))) writes++;
   return writes;
+}
+
+/** One KV string for the daily chart. Skips the write when that string is already stored. */
+export async function writeChartReady(marketId: string, ticker: string, rows?: number[][]): Promise<boolean> {
+  const id = seriesId(marketId, ticker);
+  const key = readyKey(id);
+  const compact = rows ?? await loadCompact(id);
+  if (!compact.length) return false;
+  if (rows == null && await readStoredRaw(key)) return false;
+  const meta = await readOhlcMeta(id);
+  const market = findMarket(marketId);
+  const first = compact[0][0];
+  const years = first ? (Date.now() / 1000 - first) / (365.25 * 86400) : 0;
+  const warnings: string[] = [];
+  if (years < 9 && first) {
+    warnings.push(`This daily history starts ${new Date(first * 1000).toISOString().slice(0, 10)} (${years.toFixed(1)} years). A full file is about 10 years where the source has it.`);
+  }
+  const closeOnly = compact.every((row) => row[1] === row[2] && row[2] === row[3] && row[3] === row[4]);
+  if (closeOnly) warnings.push(CLOSE_ONLY_NOTE);
+  const text = chartReadyJson({
+    ticker,
+    marketId,
+    name: market?.name ?? marketId,
+    currency: null,
+    units: market?.units ?? null,
+    pence: Boolean(market?.pence),
+    instrumentName: market?.contractLabel ?? ticker,
+    exchange: market?.sourceKind === "ice" ? "ICE Futures Europe" : null,
+    contractLabel: market?.continuous && market.continuous.toUpperCase() === ticker.toUpperCase() ? null : market?.contractLabel ?? ticker,
+    continuous: Boolean(market?.continuous && market.continuous.toUpperCase() === ticker.toUpperCase()),
+    proxyNote: market?.proxyNote ?? null,
+    infoNote: market?.infoNote ?? null,
+    exactness: market?.exactness ?? null,
+    licence: market?.licence ?? null,
+    attribution: market?.attribution ?? null,
+    source: meta?.source || (market?.sourceKind === "fred" ? "FRED" : market?.sourceKind === "ice" ? "ICE" : "Yahoo Finance"),
+    delayNote: delayNoteFor(market?.assetClass ?? null, Boolean(market?.fxClose22)),
+    warnings,
+    sma200Daily: sma200(compact),
+    fetchedAt: new Date().toISOString(),
+  }, compact);
+  await writeStoredRaw(key, text);
+  return true;
+}
+
+async function loadCompact(id: string): Promise<number[][]> {
+  const meta = await readOhlcMeta(id);
+  if (!meta?.years.length) return [];
+  const parts = await Promise.all(meta.years.map((year) => readStoredJson(YEAR(id, year))));
+  const rows: number[][] = [];
+  for (const part of parts) {
+    if (!Array.isArray(part)) continue;
+    for (const row of part) {
+      if (Array.isArray(row) && typeof row[0] === "number") rows.push(row as number[]);
+    }
+  }
+  return rows;
 }
 
 async function upsertIndex(meta: OhlcMeta): Promise<number> {

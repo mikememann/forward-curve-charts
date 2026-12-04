@@ -1,7 +1,7 @@
 import { allowKvWrites, onCloudflare } from "@/lib/barStore";
 import { cronShouldRun } from "@/lib/cachePolicy";
 import { json } from "@/lib/http";
-import { rebuildOhlcIndex } from "@/lib/ohlcDb";
+import { rebuildOhlcIndex, writeChartReady } from "@/lib/ohlcDb";
 import { runOhlcUpdate } from "@/lib/ohlcJob";
 import { kvWritesPaused } from "@/lib/ohlcStore";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
@@ -24,6 +24,13 @@ export async function GET(req: Request) {
   if (url.searchParams.get("index") === "1") {
     const index = await rebuildOhlcIndex();
     return json({ ok: true, index });
+  }
+  const readyId = url.searchParams.get("ready");
+  if (readyId) {
+    const ticker = url.searchParams.get("ticker");
+    if (!ticker) return json({ ok: false, error: "ticker is required" }, 400);
+    const wrote = await writeChartReady(readyId, ticker);
+    return json({ ok: true, ready: readyId, ticker, wrote });
   }
   if (kvWritesPaused()) return json({ ok: true, skipped: "kv-write-pause", until: "2026-12-05T00:00:00Z" });
   const id = url.searchParams.get("id");

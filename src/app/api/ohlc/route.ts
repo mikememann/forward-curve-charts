@@ -1,6 +1,9 @@
+import { onCloudflare, readStoredRaw } from "@/lib/barStore";
 import { cacheControl, ohlcCacheKind } from "@/lib/cachePolicy";
+import { readyKey } from "@/lib/chartReady";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { findMarket } from "@/lib/marketModel";
+import { seriesId } from "@/lib/ohlcStore";
 import { bad, json, TICKER_RE } from "@/lib/http";
 import { isTimeframe, loadOhlc, ohlcToCsv } from "@/lib/ohlc";
 import { DataError } from "@/lib/errors";
@@ -44,6 +47,19 @@ export async function GET(req: NextRequest) {
     }
   }
   const market = marketId ? findMarket(marketId) : undefined;
+  if (onCloudflare() && timeframe === "1d" && format !== "csv" && !formula && market && source !== "ig") {
+    const symbol = ticker || market.ticker;
+    const stored = await readStoredRaw(readyKey(seriesId(market.id, symbol)));
+    if (stored && stored.startsWith("{")) {
+      return new Response(stored, {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": cacheControl("daily"),
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+  }
   const yahooTicker = !market || market.sourceKind === "yahoo";
   if (yahooTicker && (!ticker || !TICKER_RE.test(ticker))) return bad("ticker is required (Yahoo symbol, e.g. BZG27.NYM or GBPUSD=X), or pass formula");
   if (!yahooTicker && !market) return bad("unknown market");
