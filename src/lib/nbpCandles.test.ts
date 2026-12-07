@@ -29,12 +29,14 @@ test("a close-only NBP day keeps the Yahoo settlement and marks IG", () => {
   assert.equal(bar.ohlcSource, "ig");
   assert.ok(bar.high >= Math.max(bar.open, bar.close));
   assert.ok(bar.low <= Math.min(bar.open, bar.close));
-  assert.ok(Math.abs(bar.open - pthermToUsd(198, 1.31)) < 1e-9);
+  const shift = 25.84 - pthermToUsd(200, 1.31);
+  assert.ok(Math.abs(bar.open - (pthermToUsd(198, 1.31) + shift)) < 1e-9);
+  assert.ok(bar.high - bar.low < 4);
 });
 
 test("today's ICE range replaces the open high and low and is labelled ice", () => {
   const bars = [flat("2026-12-07", 26.1)];
-  const result = applyIceNbpDay(bars, "2026-12-07", { open: 200, high: 214, low: 196 }, 1.3);
+  const result = applyIceNbpDay(bars, "2026-12-07", { open: 200, high: 214, low: 196, close: 205 }, 1.3);
   assert.equal(result.applied, true);
   assert.equal(result.bars[0].close, 26.1);
   assert.equal(result.bars[0].ohlcSource, "ice");

@@ -48,18 +48,28 @@ export function igPthermScale(ratios: number[]): number | null {
   return err <= 0.15 ? best : null;
 }
 
+/**
+ * Shift a converted range so its close lands on the settlement.
+ * A basis gap stays a shift of the whole candle, not a wick pinned to the close.
+ */
 export function settlementRange(
   bar: Bar,
-  range: { open: number; high: number; low: number },
+  range: { open: number; high: number; low: number; close: number },
   source: "ig" | "ice",
 ): Bar | null {
-  const open = range.open;
+  const delta = bar.close - range.close;
+  const open = range.open + delta;
+  const high = range.high + delta;
+  const low = range.low + delta;
   const close = bar.close;
-  const high = Math.max(range.high, open, close);
-  const low = Math.min(range.low, open, close);
-  if (!(high > low)) return null;
-  return { ...bar, open, high, low, close, ohlcSource: source };
+  const top = Math.max(high, open, close);
+  const bottom = Math.min(low, open, close);
+  if (!(top > bottom)) return null;
+  return { ...bar, open, high: top, low: bottom, close, ohlcSource: source };
 }
+
+/** Converted IG close within this fraction of the settlement is the same month. Further away is left close-only. */
+export const NBP_MONTH_TOLERANCE = 0.12;
 
 function recentFlats(bars: Bar[]): number[] {
   const start = Math.max(0, bars.length - NBP_IG_BARS);
@@ -96,11 +106,17 @@ export function fillNbpFromIg(
       missed.push(day);
       continue;
     }
-    const replaced = settlementRange(bar, {
+    const converted = {
       open: pthermToUsd(ig.open / igScale, gbp),
       high: pthermToUsd(ig.high / igScale, gbp),
       low: pthermToUsd(ig.low / igScale, gbp),
-    }, "ig");
+      close: pthermToUsd(ig.close / igScale, gbp),
+    };
+    if (bar.close !== 0 && Math.abs(converted.close - bar.close) / Math.abs(bar.close) > NBP_MONTH_TOLERANCE) {
+      missed.push(day);
+      continue;
+    }
+    const replaced = settlementRange(bar, converted, "ig");
     if (!replaced) {
       missed.push(day);
       continue;
@@ -115,7 +131,7 @@ export function fillNbpFromIg(
 export function applyIceNbpDay(
   bars: Bar[],
   day: string,
-  range: { open: number; high: number; low: number },
+  range: { open: number; high: number; low: number; close: number },
   gbp: number,
 ): { bars: Bar[]; applied: boolean } {
   const index = bars.findIndex((bar) => sessionDay(bar.time) === day);
@@ -124,6 +140,7 @@ export function applyIceNbpDay(
     open: pthermToUsd(range.open, gbp),
     high: pthermToUsd(range.high, gbp),
     low: pthermToUsd(range.low, gbp),
+    close: pthermToUsd(range.close, gbp),
   }, "ice");
   if (!replaced) return { bars, applied: false };
   const next = bars.slice();

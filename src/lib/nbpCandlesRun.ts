@@ -113,7 +113,7 @@ async function iceToday(bars: Bar[], gbpByDay: Map<string, number>): Promise<{ b
     const day = sessionDay(candle.time);
     const gbp = gbpOnDay(day, gbpByDay);
     if (gbp == null) return { bars, applied: false, day: null };
-    const applied = applyIceNbpDay(bars, day, { open: candle.open, high: candle.high, low: candle.low }, gbp);
+    const applied = applyIceNbpDay(bars, day, candle, gbp);
     return { bars: applied.bars, applied: applied.applied, day: applied.applied ? day : null };
   } catch {
     return { bars, applied: false, day: null };

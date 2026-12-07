@@ -1,6 +1,6 @@
 import { allowKvWrites, onCloudflare } from "@/lib/barStore";
 import { cronShouldRun } from "@/lib/cachePolicy";
-import { browseIgNavigation, searchIgMarkets } from "@/lib/ig";
+import { browseIgNavigation, lookupIgMarket, searchIgMarkets } from "@/lib/ig";
 import { json } from "@/lib/http";
 import { rebuildOhlcIndex, writeChartReady } from "@/lib/ohlcDb";
 import { runOhlcUpdate } from "@/lib/ohlcJob";
@@ -22,10 +22,22 @@ export async function GET(req: Request) {
   if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) return json({ ok: false, error: "unauthorized" }, 401);
   allowKvWrites(true);
   const url = new URL(req.url);
+  const iglookup = url.searchParams.get("iglookup");
+  if (iglookup != null) {
+    const epics = iglookup.split(",").map((item) => item.trim()).filter(Boolean).slice(0, 8);
+    const markets = [];
+    for (const epic of epics) markets.push(await lookupIgMarket(epic));
+    return json({ ok: true, markets });
+  }
   const ignav = url.searchParams.get("ignav");
   if (ignav != null) {
-    const tree = await browseIgNavigation(ignav === "root" ? null : ignav.slice(0, 40));
-    return json({ ok: true, nodes: tree.nodes.slice(0, 40), markets: tree.markets.slice(0, 40) });
+    try {
+      const tree = await browseIgNavigation(ignav === "root" ? null : ignav.slice(0, 40));
+      return json({ ok: true, nodes: tree.nodes.slice(0, 40), markets: tree.markets.slice(0, 40) });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "navigation failed";
+      return json({ ok: false, error: message.slice(0, 180) }, 502);
+    }
   }
   const igSearch = url.searchParams.get("igsearch")?.trim() ?? "";
   if (igSearch) {
