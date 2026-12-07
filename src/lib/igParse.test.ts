@@ -4,6 +4,7 @@ import { allowanceFromCache, barsFromCache, extraPageNumbers, igMid, mergeBars, 
 
 test("OHLC is the mid of bid and ask", () => {
   assert.equal(igMid({ bid: 9047.5, ask: 9048.5, lastTraded: null }), 9048);
+  assert.equal(igMid({ bid: "3800", ask: "3802", lastTraded: null } as never), 3801);
   assert.equal(igMid({ bid: null, ask: null, lastTraded: 4201 }), 4201);
   const parsed = parseIgPrices({
     prices: [

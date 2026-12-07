@@ -1,6 +1,6 @@
 import { allowKvWrites, onCloudflare } from "@/lib/barStore";
 import { cronShouldRun } from "@/lib/cachePolicy";
-import { browseIgNavigation, lookupIgMarket, searchIgMarkets } from "@/lib/ig";
+import { browseIgNavigation, lookupIgMarket, probeIgDaily, searchIgMarkets } from "@/lib/ig";
 import { json } from "@/lib/http";
 import { rebuildOhlcIndex, writeChartReady } from "@/lib/ohlcDb";
 import { runOhlcUpdate } from "@/lib/ohlcJob";
@@ -22,6 +22,13 @@ export async function GET(req: Request) {
   if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) return json({ ok: false, error: "unauthorized" }, 401);
   allowKvWrites(true);
   const url = new URL(req.url);
+  const igprobe = url.searchParams.get("igprobe");
+  if (igprobe != null) {
+    const epic = igprobe.trim().slice(0, 40);
+    if (!epic) return json({ ok: false, error: "epic is required" }, 400);
+    const shape = await probeIgDaily(epic);
+    return json({ ok: true, ...shape });
+  }
   const iglookup = url.searchParams.get("iglookup");
   if (iglookup != null) {
     const epics = iglookup.split(",").map((item) => item.trim()).filter(Boolean).slice(0, 8);

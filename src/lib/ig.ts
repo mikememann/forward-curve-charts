@@ -243,6 +243,67 @@ export async function browseIgNavigation(nodeId: string | null): Promise<{
   };
 }
 
+/**
+ * Shape of one daily price response. Counts and field types only, so a market
+ * with no history can be told apart from a market whose quotes are strings.
+ * One point at most. No quote values.
+ */
+export async function probeIgDaily(epic: string): Promise<{
+  epic: string;
+  marketStatus: number;
+  name: string;
+  expiry: string | null;
+  type: string | null;
+  related: string[];
+  quoted: boolean;
+  priceStatus: number;
+  priceCount: number;
+  quoteTypes: Record<string, string>;
+  allowanceRemaining: number | null;
+}> {
+  const market = await authed(`/markets/${encodeURIComponent(epic)}`, "3");
+  const marketBody = market.ok ? ((await market.json()) as { instrument?: Record<string, unknown>; snapshot?: Record<string, unknown> }) : null;
+  const instrument = marketBody?.instrument ?? {};
+  const snapshot = marketBody?.snapshot ?? {};
+  const related = epicStrings(instrument).filter((item) => item !== epic).slice(0, 8);
+  const res = await authed(`/prices/${encodeURIComponent(epic)}?resolution=DAY&max=1&pageSize=1`, "3");
+  let priceCount = 0;
+  const quoteTypes: Record<string, string> = {};
+  let allowanceRemaining: number | null = null;
+  if (res.ok) {
+    const body = (await res.json()) as IgPricesBody;
+    priceCount = body.prices?.length ?? 0;
+    const close = body.prices?.[0]?.closePrice;
+    if (close && typeof close === "object") {
+      for (const [key, value] of Object.entries(close)) quoteTypes[key] = value == null ? "null" : typeof value;
+    }
+    const remaining = body.metadata?.allowance?.remainingAllowance;
+    allowanceRemaining = typeof remaining === "number" ? remaining : null;
+  }
+  return {
+    epic,
+    marketStatus: market.status,
+    name: typeof instrument.name === "string" ? instrument.name : "",
+    expiry: typeof instrument.expiry === "string" ? instrument.expiry : null,
+    type: typeof instrument.type === "string" ? instrument.type : null,
+    related,
+    quoted: typeof snapshot.bid === "number" || typeof snapshot.offer === "number",
+    priceStatus: res.status,
+    priceCount,
+    quoteTypes,
+    allowanceRemaining,
+  };
+}
+
+function epicStrings(value: unknown, depth = 0): string[] {
+  if (depth > 4 || value == null) return [];
+  if (typeof value === "string") return /\.IP$/.test(value) ? [value] : [];
+  if (typeof value !== "object") return [];
+  const out: string[] = [];
+  for (const item of Object.values(value)) out.push(...epicStrings(item, depth + 1));
+  return [...new Set(out)];
+}
+
 /** Instrument name only. This is not a price history request. */
 export async function lookupIgMarket(epic: string): Promise<{ epic: string; name: string; expiry: string | null; status: number }> {
   const res = await authed(`/markets/${encodeURIComponent(epic)}`, "3");
