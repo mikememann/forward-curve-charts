@@ -1,5 +1,7 @@
 import "server-only";
 import { NBP_IG_EPIC } from "@/config/approvedIg";
+
+const NBP_IG_EPICS = [NBP_IG_EPIC, "EN.D.ICENG.Month2.IP", "EN.D.ICENG.Month3.IP"].filter(Boolean);
 import { readStoredJson } from "@/lib/barStore";
 import { IG_ARCHIVE_RESERVE } from "@/lib/igArchive";
 import { currentAllowance, fetchIgDailyLimit, igConfigured } from "@/lib/ig";
@@ -68,21 +70,28 @@ async function gbpCloses(years: number[]): Promise<Map<string, number>> {
 
 async function igRanges(bars: Bar[], gbpByDay: Map<string, number>): Promise<{ bars: Bar[]; filled: string[]; missed: string[]; points: number }> {
   const empty = { bars, filled: [] as string[], missed: [] as string[], points: 0 };
-  if (!NBP_IG_EPIC || !igConfigured()) return empty;
+  if (!NBP_IG_EPICS.length || !igConfigured()) return empty;
   const pending = bars.slice(-NBP_IG_BARS).filter((bar) => bar.open === bar.high && bar.high === bar.low && bar.low === bar.close && !bar.ohlcSource);
   if (!pending.length) return empty;
-  const remaining = currentAllowance()?.remainingAllowance ?? (await storedRemaining());
-  const max = Math.min(NBP_IG_BARS, pending.length);
-  if (remaining == null || remaining <= IG_ARCHIVE_RESERVE + max) return empty;
+  let remaining = currentAllowance()?.remainingAllowance ?? (await storedRemaining());
   let igBars: Bar[] = [];
   let points = 0;
-  try {
-    const got = await fetchIgDailyLimit(NBP_IG_EPIC, max, NBP_IG_BARS);
-    const after = got.allowance?.remainingAllowance ?? null;
-    points = after == null ? got.bars.length : Math.max(0, remaining - after);
-    igBars = got.bars;
-  } catch {
-    return empty;
+  const still = () => pending.filter((bar) => !igBars.some((ig) => sessionDay(ig.time) === sessionDay(bar.time)));
+  for (const epic of NBP_IG_EPICS) {
+    const missing = still();
+    if (!missing.length) break;
+    const max = Math.min(40, missing.length);
+    if (remaining == null || remaining <= IG_ARCHIVE_RESERVE + max) break;
+    try {
+      const before = remaining;
+      const got = await fetchIgDailyLimit(epic, max, 40);
+      const after = got.allowance?.remainingAllowance ?? null;
+      points += after == null ? got.bars.length : Math.max(0, before - after);
+      if (after != null) remaining = after;
+      igBars = igBars.concat(got.bars);
+    } catch {
+      break;
+    }
   }
   const ratios: number[] = [];
   const igByDay = new Map(igBars.map((bar) => [sessionDay(bar.time), bar]));
