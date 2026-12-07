@@ -34,9 +34,10 @@ export async function fillIgOhlcTail(marketId: string, ticker: string, bars: Bar
   if (!indexes.length) return empty;
   const tail = indexes.map((index) => bars[index]);
   const epic = kind === "cocoa" ? COCOA_EPIC : await wheatEpic();
-  let igBars: Bar[] = [];
-  if (kind === "wheat") igBars = (await readIgArchive(epic)).bars;
-  const missing = tail.filter((bar) => !igBars.some((ig) => sessionDay(ig.time) === sessionDay(bar.time)));
+  const archived = (await readIgArchive(epic)).bars;
+  let igBars = archived;
+  const have = new Set(archived.map((bar) => sessionDay(bar.time)));
+  const missing = tail.filter((bar) => !have.has(sessionDay(bar.time)));
   let points = 0;
   if (missing.length && igConfigured()) {
     const remaining = currentAllowance()?.remainingAllowance ?? (await storedRemaining());
@@ -48,7 +49,7 @@ export async function fillIgOhlcTail(marketId: string, ticker: string, bars: Bar
         const got = await fetchIgDailyLimit(epic, max);
         const after = got.allowance?.remainingAllowance ?? null;
         points = before != null && after != null ? Math.max(0, before - after) : got.bars.length;
-        igBars = igBars.concat(got.bars);
+        igBars = igBars.concat(got.bars.filter((bar) => !have.has(sessionDay(bar.time))));
       } catch {
         /* The exchange bars stay. A later run can try the missing days again. */
       }
