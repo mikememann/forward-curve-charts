@@ -119,13 +119,17 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
       return quote;
     }
   }
-  if ((view.sourceKind === "euronext" || view.id === "whprem") && view.ticker) {
+  if ((view.sourceKind === "euronext" || view.id === "whprem" || view.id === "palm-bursa") && view.ticker) {
     const meta = await readOhlcMeta(seriesId(view.id, view.ticker));
     const year = meta?.years.at(-1);
     if (year) {
       const bars = await readOhlcYear(seriesId(view.id, view.ticker), year);
-      if (bars.length) return lastQuote(view, view.sourceKind === "euronext" ? "Euronext" : "White premium", bars, "previous session");
+      if (bars.length) {
+        const label = view.id === "palm-bursa" ? "IG Bursa FCPO" : view.sourceKind === "euronext" ? "Euronext" : "White premium";
+        return lastQuote(view, label, bars, "previous session");
+      }
     }
+    if (view.id === "palm-bursa") return blank(view, "Bursa palm history is filled by the daily job.");
   }
   if (view.sourceKind === "euronext" && (view.seriesId === "EBM" || view.seriesId === "EMA" || view.seriesId === "ECO")) {
     try {
