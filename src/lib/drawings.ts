@@ -7,6 +7,7 @@ export interface HLineDrawing {
   id: string;
   type: "hline";
   price: number;
+  color?: string;
 }
 
 export interface TrendDrawing {
@@ -14,6 +15,20 @@ export interface TrendDrawing {
   type: "trend";
   a: Point;
   b: Point;
+  /** When set, the segment continues past the later point. */
+  extend?: boolean;
+  color?: string;
+}
+
+export interface ChannelDrawing {
+  id: string;
+  type: "channel";
+  a: Point;
+  b: Point;
+  /** Price distance from the base line to the parallel line. */
+  offset: number;
+  extend?: boolean;
+  color?: string;
 }
 
 export interface FibDrawing {
@@ -23,6 +38,7 @@ export interface FibDrawing {
   a: Point;
   /** End of the swing. 0% sits here. */
   b: Point;
+  color?: string;
 }
 
 export interface PitchforkDrawing {
@@ -31,6 +47,7 @@ export interface PitchforkDrawing {
   a: Point;
   b: Point;
   c: Point;
+  color?: string;
 }
 
 export interface AvwapDrawing {
@@ -53,7 +70,79 @@ export interface TradeDrawing {
   t2: number | null;
 }
 
-export type Drawing = HLineDrawing | TrendDrawing | FibDrawing | PitchforkDrawing | AvwapDrawing | TradeDrawing;
+export type Drawing = HLineDrawing | TrendDrawing | ChannelDrawing | FibDrawing | PitchforkDrawing | AvwapDrawing | TradeDrawing;
+
+const DRAWING_TYPES = new Set(["hline", "trend", "channel", "fib", "pitchfork", "avwap", "trade"]);
+
+function isPoint(value: unknown): value is Point {
+  return !!value && typeof value === "object" && typeof (value as Point).time === "number" && typeof (value as Point).price === "number";
+}
+
+/** Drop anything that is not a drawing this chart knows how to paint. */
+export function sanitizeDrawings(raw: unknown): Drawing[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Drawing[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== "object") continue;
+    const id = (row as { id?: unknown }).id;
+    const type = (row as { type?: unknown }).type;
+    if (typeof id !== "string" || typeof type !== "string" || !DRAWING_TYPES.has(type)) continue;
+    const drawing = row as Drawing;
+    if (drawing.type === "hline" && typeof drawing.price !== "number") continue;
+    if ((drawing.type === "trend" || drawing.type === "fib" || drawing.type === "channel") && (!isPoint(drawing.a) || !isPoint(drawing.b))) continue;
+    if (drawing.type === "channel" && typeof drawing.offset !== "number") continue;
+    if (drawing.type === "pitchfork" && (!isPoint(drawing.a) || !isPoint(drawing.b) || !isPoint(drawing.c))) continue;
+    if (drawing.type === "avwap" && typeof drawing.time !== "number") continue;
+    out.push(drawing);
+  }
+  return out;
+}
+
+/** One pane, one series. Two charts of the same market keep separate drawings. */
+export function drawingStorageKey(paneId: string, seriesId: string): string {
+  return `mm-charts:drawings:v2:${paneId}:${seriesId}`;
+}
+
+/** Nearest of the bar's open, high, low and close. */
+export function magnetToBar(price: number, bar: { open: number; high: number; low: number; close: number }): number {
+  let best = bar.close;
+  let dist = Infinity;
+  for (const n of [bar.open, bar.high, bar.low, bar.close]) {
+    if (!Number.isFinite(n)) continue;
+    const d = Math.abs(n - price);
+    if (d < dist) {
+      dist = d;
+      best = n;
+    }
+  }
+  return best;
+}
+
+/** Price of the straight line through a and b, at `at`. */
+export function priceOnLine(a: Point, b: Point, at: Point, times: number[]): number {
+  const ai = indexForTime(times, a.time);
+  const bi = indexForTime(times, b.time);
+  const ti = indexForTime(times, at.time);
+  if (Math.abs(bi - ai) < 1e-9) return a.price;
+  const slope = (b.price - a.price) / (bi - ai);
+  return a.price + slope * (ti - ai);
+}
+
+/** Signed price gap from the base trend to the pointer. That gap is the channel width. */
+export function channelOffset(a: Point, b: Point, cursor: Point, times: number[]): number {
+  return cursor.price - priceOnLine(a, b, cursor, times);
+}
+
+/** Move one anchor. Other anchors stay where they were. */
+export function moveDrawing(d: Drawing, handle: string, point: Point, times: number[]): Drawing {
+  if (d.type === "hline" && handle === "price") return { ...d, price: point.price };
+  if (d.type === "channel" && handle === "width") return { ...d, offset: channelOffset(d.a, d.b, point, times) };
+  if ((d.type === "trend" || d.type === "fib" || d.type === "channel") && (handle === "a" || handle === "b")) {
+    return { ...d, [handle]: point };
+  }
+  if (d.type === "pitchfork" && (handle === "a" || handle === "b" || handle === "c")) return { ...d, [handle]: point };
+  return d;
+}
 
 export const FIB_RATIOS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const;
 

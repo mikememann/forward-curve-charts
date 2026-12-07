@@ -1,4 +1,5 @@
 import {
+  channelOffset,
   fibLevels,
   indexForTime,
   pitchforkLines,
@@ -28,6 +29,10 @@ export interface CloudSeg {
 export interface DrawScene {
   width: number;
   height: number;
+  /** Plot width. The rest of `width` is the price-axis gutter, used for level labels. */
+  plotWidth?: number;
+  /** Pointer slop for selecting a line. Larger on touch. */
+  hitSlop?: number;
   times: number[];
   xOfTime: (time: number) => number | null;
   yOfPrice: (price: number) => number | null;
@@ -57,10 +62,11 @@ const DN = "#ef5350";
 
 export function renderScene(ctx: CanvasRenderingContext2D, scene: DrawScene): void {
   const { width, height } = scene;
+  const plot = scene.plotWidth && scene.plotWidth > 0 ? scene.plotWidth : width;
   ctx.clearRect(0, 0, width, height);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, width, height);
+  ctx.rect(0, 0, plot, height);
   ctx.clip();
 
   for (const mark of scene.marks) {
@@ -89,11 +95,15 @@ export function renderScene(ctx: CanvasRenderingContext2D, scene: DrawScene): vo
 
   for (const d of scene.drawings) drawOne(ctx, scene, d, d.id === scene.selectedId);
 
-  if (scene.cursor && scene.draft.length && (scene.tool === "trend" || scene.tool === "fib" || scene.tool === "pitchfork")) {
+  if (scene.cursor && scene.draft.length && (scene.tool === "trend" || scene.tool === "channel" || scene.tool === "fib" || scene.tool === "pitchfork")) {
     const ghost = previewDrawing(scene);
     if (ghost) drawOne(ctx, scene, ghost, false);
   }
   ctx.restore();
+  for (const d of scene.drawings) {
+    if (d.type === "hline") drawAxisTag(ctx, scene, d.price, d.color || HLINE, plot);
+  }
+  if (scene.cursor && scene.tool === "hline") drawAxisTag(ctx, scene, scene.cursor.price, HLINE, plot);
 }
 
 function previewDrawing(scene: DrawScene): Drawing | null {
@@ -101,6 +111,10 @@ function previewDrawing(scene: DrawScene): Drawing | null {
   if (!c) return null;
   const pts = scene.draft;
   if (scene.tool === "trend" && pts.length === 1) return { id: "draft", type: "trend", a: pts[0], b: c };
+  if (scene.tool === "channel" && pts.length === 1) return { id: "draft", type: "trend", a: pts[0], b: c };
+  if (scene.tool === "channel" && pts.length === 2) {
+    return { id: "draft", type: "channel", a: pts[0], b: pts[1], offset: channelOffset(pts[0], pts[1], c, scene.times) };
+  }
   if (scene.tool === "fib" && pts.length === 1) return { id: "draft", type: "fib", a: pts[0], b: c };
   if (scene.tool === "pitchfork" && pts.length === 1) return { id: "draft", type: "trend", a: pts[0], b: c };
   if (scene.tool === "pitchfork" && pts.length === 2) return { id: "draft", type: "pitchfork", a: pts[0], b: pts[1], c };
@@ -109,52 +123,65 @@ function previewDrawing(scene: DrawScene): Drawing | null {
 
 function drawOne(ctx: CanvasRenderingContext2D, scene: DrawScene, d: Drawing, selected: boolean): void {
   const lw = selected ? 2.4 : 1.4;
+  const plot = scene.plotWidth && scene.plotWidth > 0 ? scene.plotWidth : scene.width;
   if (d.type === "hline") {
     const y = scene.yOfPrice(d.price);
     if (y == null) return;
-    stroke(ctx, [{ x: 0, y }, { x: scene.width, y }], HLINE, lw, [5, 4]);
-    tag(ctx, 8, y - 14, fmt(d.price, scene.decimals), HLINE, "#111");
+    stroke(ctx, [{ x: 0, y }, { x: plot, y }], d.color || HLINE, lw, [5, 4]);
+    if (selected) drawDots(ctx, anchors(scene, d), d.color || HLINE);
     return;
   }
   if (d.type === "trend") {
-    const line = ray(scene, d.a, d.b);
-    if (line.length) stroke(ctx, line, TREND, lw);
+    const line = d.extend ? ray(scene, d.a, d.b) : seg(scene, d.a, d.b);
+    if (line.length) stroke(ctx, line, d.color || TREND, lw);
+    if (selected) drawDots(ctx, anchors(scene, d), d.color || TREND);
+    return;
+  }
+  if (d.type === "channel") {
+    paintChannel(ctx, scene, d, lw, selected);
     return;
   }
   if (d.type === "fib") {
+    const color = d.color || FIB;
     const levels = fibLevels(d.a.price, d.b.price);
-    const x1 = scene.xOfTime(Math.min(d.a.time, d.b.time));
-    const x2 = scene.width;
+    const xLeft = scene.xOfTime(Math.min(d.a.time, d.b.time));
+    const xRight = scene.xOfTime(Math.max(d.a.time, d.b.time));
     const xa = scene.xOfTime(d.a.time);
     const xb = scene.xOfTime(d.b.time);
     const ya = scene.yOfPrice(d.a.price);
     const yb = scene.yOfPrice(d.b.price);
-    if (xa != null && xb != null && ya != null && yb != null) stroke(ctx, [{ x: xa, y: ya }, { x: xb, y: yb }], FIB, 1, [2, 3]);
+    if (xLeft != null && xRight != null) fillFibBands(ctx, scene, levels, Math.min(xLeft, xRight), Math.max(xLeft, xRight), color);
+    if (xa != null && xb != null && ya != null && yb != null) stroke(ctx, [{ x: xa, y: ya }, { x: xb, y: yb }], color, 1, [2, 3]);
     for (const level of levels) {
       const y = scene.yOfPrice(level.price);
-      if (y == null || x1 == null) continue;
-      stroke(ctx, [{ x: x1, y }, { x: x2, y }], FIB, level.ratio === 0 || level.ratio === 1 ? 1.3 : 1, [2, 3]);
-      tag(ctx, Math.min(scene.width - 92, (x2 + (x1 ?? 0)) / 2), y - 14, `${(level.ratio * 100).toFixed(1)}%  ${fmt(level.price, scene.decimals)}`, FIB, "#062126");
+      if (y == null || xLeft == null || xRight == null) continue;
+      const x1 = Math.min(xLeft, xRight);
+      const x2 = Math.max(xLeft, xRight);
+      stroke(ctx, [{ x: x1, y }, { x: x2, y }], color, level.ratio === 0 || level.ratio === 1 ? 1.6 : 1, [2, 3]);
+      const pct = level.ratio === 0.5 ? "50%" : `${(level.ratio * 100).toFixed(1)}%`;
+      tag(ctx, x2 - 108, y - 16, `${pct}  ${fmt(level.price, scene.decimals)}`, color, "#062126", plot);
     }
+    if (selected) drawDots(ctx, anchors(scene, d), color);
     return;
   }
   if (d.type === "pitchfork") {
     const fork = forkOf(scene, d.a, d.b, d.c);
     if (!fork) return;
-    stroke(ctx, fork.median, FORK, lw);
-    stroke(ctx, fork.upper, FORK, 1.2, [6, 3]);
-    stroke(ctx, fork.lower, FORK, 1.2, [6, 3]);
+    const color = d.color || FORK;
+    stroke(ctx, fork.median, color, lw);
+    stroke(ctx, fork.upper, color, 1.2, [6, 3]);
+    stroke(ctx, fork.lower, color, 1.2, [6, 3]);
     const pb = pt(scene, d.b.time, d.b.price);
     const pc = pt(scene, d.c.time, d.c.price);
     if (pb && pc) stroke(ctx, [pb, pc], FORK, 1, [2, 2]);
     for (const [label, p] of [["P1", d.a], ["P2", d.b], ["P3", d.c]] as const) {
       const xy = pt(scene, p.time, p.price);
       if (!xy) continue;
-      ctx.fillStyle = FORK;
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(xy.x, xy.y, 3.5, 0, Math.PI * 2);
+      ctx.arc(xy.x, xy.y, selected ? 5.5 : 3.5, 0, Math.PI * 2);
       ctx.fill();
-      tag(ctx, xy.x + 6, xy.y - 16, label, FORK, "#2a1020");
+      tag(ctx, xy.x + 6, xy.y - 16, label, color, "#2a1020");
     }
     return;
   }
@@ -212,6 +239,139 @@ function forkOf(scene: DrawScene, a: Point, b: Point, c: Point) {
       .map((p) => pt(scene, timeForIndex(times, p.i), p.price))
       .filter((p): p is XY => p != null);
   return { median: map(lines.median), upper: map(lines.upper), lower: map(lines.lower) };
+}
+
+function seg(scene: DrawScene, a: Point, b: Point): XY[] {
+  const pa = pt(scene, a.time, a.price);
+  const pb = pt(scene, b.time, b.price);
+  return pa && pb ? [pa, pb] : [];
+}
+
+function shifted(p: Point, offset: number): Point {
+  return { time: p.time, price: p.price + offset };
+}
+
+function paintChannel(
+  ctx: CanvasRenderingContext2D,
+  scene: DrawScene,
+  d: Extract<Drawing, { type: "channel" }>,
+  lw: number,
+  selected: boolean,
+): void {
+  const color = d.color || "#c5e1a5";
+  const base = d.extend ? ray(scene, d.a, d.b) : seg(scene, d.a, d.b);
+  const parallel = d.extend ? ray(scene, shifted(d.a, d.offset), shifted(d.b, d.offset)) : seg(scene, shifted(d.a, d.offset), shifted(d.b, d.offset));
+  if (base.length === 2 && parallel.length === 2) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(base[0].x, base[0].y);
+    ctx.lineTo(base[1].x, base[1].y);
+    ctx.lineTo(parallel[1].x, parallel[1].y);
+    ctx.lineTo(parallel[0].x, parallel[0].y);
+    ctx.closePath();
+    ctx.fillStyle = hexAlpha(color, 0.14);
+    ctx.fill();
+    ctx.restore();
+  }
+  if (base.length) stroke(ctx, base, color, lw);
+  if (parallel.length) stroke(ctx, parallel, color, lw, [6, 3]);
+  if (selected) drawDots(ctx, anchors(scene, d), color);
+}
+
+function fillFibBands(
+  ctx: CanvasRenderingContext2D,
+  scene: DrawScene,
+  levels: { ratio: number; price: number }[],
+  x1: number,
+  x2: number,
+  color: string,
+): void {
+  const rows = levels
+    .map((level) => ({ y: scene.yOfPrice(level.price) }))
+    .filter((row): row is { y: number } => row.y != null)
+    .sort((a, b) => a.y - b.y);
+  for (let i = 0; i < rows.length - 1; i++) {
+    ctx.fillStyle = hexAlpha(color, i % 2 === 0 ? 0.18 : 0.08);
+    ctx.fillRect(x1, rows[i].y, x2 - x1, rows[i + 1].y - rows[i].y);
+  }
+}
+
+function drawAxisTag(ctx: CanvasRenderingContext2D, scene: DrawScene, price: number, color: string, plot: number): void {
+  const y = scene.yOfPrice(price);
+  if (y == null) return;
+  tag(ctx, plot + 2, y - 8, fmt(price, scene.decimals), color, "#111", scene.width);
+}
+
+export interface HandleHit {
+  id: string;
+  handle: string;
+}
+
+export function hitHandle(scene: DrawScene, x: number, y: number, slop = 12): HandleHit | null {
+  let best: HandleHit | null = null;
+  let dist = slop;
+  for (const d of scene.drawings) {
+    for (const handle of anchors(scene, d)) {
+      const next = Math.hypot(x - handle.x, y - handle.y);
+      if (next <= dist) {
+        dist = next;
+        best = { id: d.id, handle: handle.handle };
+      }
+    }
+  }
+  return best;
+}
+
+function anchors(scene: DrawScene, d: Drawing): { handle: string; x: number; y: number }[] {
+  const out: { handle: string; x: number; y: number }[] = [];
+  const add = (handle: string, time: number, price: number) => {
+    const xy = pt(scene, time, price);
+    if (xy) out.push({ handle, x: xy.x, y: xy.y });
+  };
+  if (d.type === "hline") {
+    const y = scene.yOfPrice(d.price);
+    if (y != null) out.push({ handle: "price", x: 22, y });
+    return out;
+  }
+  if (d.type === "trend" || d.type === "fib") {
+    add("a", d.a.time, d.a.price);
+    add("b", d.b.time, d.b.price);
+    return out;
+  }
+  if (d.type === "channel") {
+    add("a", d.a.time, d.a.price);
+    add("b", d.b.time, d.b.price);
+    const line = seg(scene, shifted(d.a, d.offset), shifted(d.b, d.offset));
+    if (line.length === 2) out.push({ handle: "width", x: (line[0].x + line[1].x) / 2, y: (line[0].y + line[1].y) / 2 });
+    return out;
+  }
+  if (d.type === "pitchfork") {
+    add("a", d.a.time, d.a.price);
+    add("b", d.b.time, d.b.price);
+    add("c", d.c.time, d.c.price);
+  }
+  return out;
+}
+
+function drawDots(ctx: CanvasRenderingContext2D, dots: { x: number; y: number }[], color: string): void {
+  for (const dot of dots) {
+    ctx.save();
+    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(dot.x, dot.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function hexAlpha(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return `rgba(128,222,234,${alpha})`;
+  const n = Number.parseInt(match[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }
 
 function ray(scene: DrawScene, a: Point, b: Point): XY[] {
@@ -331,9 +491,10 @@ function fmt(n: number, decimals: number): string {
 }
 
 export function hitTest(scene: DrawScene, x: number, y: number): string | null {
+  const slop = scene.hitSlop ?? 8;
   const best = { id: null as string | null, d: Infinity };
   const consider = (id: string, dist: number) => {
-    if (dist <= 8 && dist < best.d) {
+    if (dist <= slop && dist < best.d) {
       best.id = id;
       best.d = dist;
     }
@@ -343,8 +504,14 @@ export function hitTest(scene: DrawScene, x: number, y: number): string | null {
       const yy = scene.yOfPrice(d.price);
       if (yy != null) consider(d.id, Math.abs(y - yy));
     } else if (d.type === "trend") {
-      const line = ray(scene, d.a, d.b);
+      const line = d.extend ? ray(scene, d.a, d.b) : seg(scene, d.a, d.b);
       if (line.length === 2) consider(d.id, distToSeg(x, y, line[0].x, line[0].y, line[1].x, line[1].y));
+    } else if (d.type === "channel") {
+      const base = d.extend ? ray(scene, d.a, d.b) : seg(scene, d.a, d.b);
+      const parallel = d.extend ? ray(scene, shifted(d.a, d.offset), shifted(d.b, d.offset)) : seg(scene, shifted(d.a, d.offset), shifted(d.b, d.offset));
+      for (const line of [base, parallel]) {
+        if (line.length === 2) consider(d.id, distToSeg(x, y, line[0].x, line[0].y, line[1].x, line[1].y));
+      }
     } else if (d.type === "fib") {
       for (const level of fibLevels(d.a.price, d.b.price)) {
         const yy = scene.yOfPrice(level.price);
