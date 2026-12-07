@@ -33,6 +33,7 @@ export interface OhlcRun {
   igFilled?: string[];
   igMissed?: string[];
   igPoints?: number;
+  igReverted?: string[];
   iceDay?: string | null;
   palmPoints?: number;
 }
@@ -202,7 +203,7 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
     try {
       igFill = await fillIgOhlcTail(row.marketId, row.ticker, bars);
       bars = igFill.bars;
-      if (igFill.filled.length) changed = true;
+      if (igFill.filled.length || igFill.reverted.length) changed = true;
     } catch {
       igFill = null;
     }
@@ -215,7 +216,7 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
       if (nbp.changed) changed = true;
       iceDay = nbp.iceDay;
       if (nbp.igFilled.length || nbp.igMissed.length || nbp.igPoints) {
-        igFill = { bars, filled: nbp.igFilled, missed: nbp.igMissed, points: nbp.igPoints, epic: null };
+        igFill = { bars, filled: nbp.igFilled, missed: nbp.igMissed, reverted: [], points: nbp.igPoints, epic: null };
       }
     } catch {
       iceDay = null;
@@ -227,6 +228,7 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
     run.igFilled = igFill.filled;
     run.igMissed = igFill.missed;
     run.igPoints = igFill.points;
+    if (igFill.reverted.length) run.igReverted = igFill.reverted;
   }
   if (iceDay) run.iceDay = iceDay;
   if (palmPoints) run.palmPoints = palmPoints;
