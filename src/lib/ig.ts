@@ -231,6 +231,19 @@ export async function browseIgNavigation(nodeId: string | null): Promise<{
   };
 }
 
+/** Instrument name only. This is not a price history request. */
+export async function lookupIgMarket(epic: string): Promise<{ epic: string; name: string; expiry: string | null; status: number }> {
+  const res = await authed(`/markets/${encodeURIComponent(epic)}`, "3");
+  if (!res.ok) return { epic, name: "", expiry: null, status: res.status };
+  const body = (await res.json()) as { instrument?: { name?: string; expiry?: string | null } };
+  return {
+    epic,
+    name: body.instrument?.name || "",
+    expiry: body.instrument?.expiry ?? null,
+    status: res.status,
+  };
+}
+
 /** Market search. Used to find the current Month slot when the watchlist does not list that family. */
 export async function searchIgMarkets(term: string): Promise<{ epic: string; name: string; expiry: string | null }[]> {
   const res = await authed(`/markets?searchTerm=${encodeURIComponent(term)}`, "1");
