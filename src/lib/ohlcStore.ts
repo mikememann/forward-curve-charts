@@ -118,7 +118,15 @@ export function groupByYear(bars: Bar[]): Map<number, Bar[]> {
 export function yearFingerprint(bars: Bar[]): string {
   const first = bars[0];
   const last = bars[bars.length - 1];
-  return `${bars.length}:${first?.time ?? 0}:${last?.time ?? 0}:${last?.open ?? 0}:${last?.close ?? 0}`;
+  let sourced = 0;
+  let mark = 0;
+  for (const bar of bars) {
+    if (!bar.ohlcSource) continue;
+    sourced++;
+    mark = (mark + Math.round(bar.open * 10) + Math.round(bar.high * 10)) % 1000003;
+  }
+  const base = `${bars.length}:${first?.time ?? 0}:${last?.time ?? 0}:${last?.open ?? 0}:${last?.close ?? 0}`;
+  return sourced ? `${base}:${sourced}:${mark}` : base;
 }
 
 export function historySeries(markets: SeriesRef[]): HistorySeries[] {

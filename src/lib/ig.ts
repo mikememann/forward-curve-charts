@@ -189,7 +189,11 @@ export async function loadIgBars(
 export async function fetchIgDailyLimit(epic: string, max: number, cap = 10): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {
   const capped = Math.max(1, Math.min(cap, Math.floor(max)));
   const first = await readPricePage(epic, dailyRangeQuery({ max: capped }));
-  return { bars: first.bars, allowance: first.allowance };
+  if (first.bars.length) return { bars: first.bars, allowance: first.allowance };
+  const params = dailyRangeQuery({ max: capped });
+  params.set("pageSize", String(capped));
+  const second = await readPricePage(epic, params);
+  return { bars: second.bars, allowance: second.allowance ?? first.allowance };
 }
 
 /** Latest daily page, or one date window when walking backwards. Read-only. */
