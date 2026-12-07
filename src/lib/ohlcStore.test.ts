@@ -37,14 +37,27 @@ test("ice backoff doubles from 30 minutes and stops at a day", () => {
 });
 
 test("csv is oldest first and does not invent columns", () => {
-  const csv = barsToCsv([bar("2026-12-02", 2), bar("2026-12-01", 1)].sort((a, b) => a.time - b.time), "Yahoo Finance", "BZ=F");
+  const ig = { ...bar("2026-12-01", 1), ohlcSource: "ig" as const };
+  const csv = barsToCsv([bar("2026-12-02", 2), ig].sort((a, b) => a.time - b.time), "Yahoo Finance", "BZ=F");
   const lines = csv.trim().split("\n");
   assert.equal(lines[0], "date,open,high,low,close,volume,source,contract");
-  assert.equal(lines[1].startsWith("2026-12-01,"), true);
-  assert.equal(lines[2].startsWith("2026-12-02,"), true);
+  assert.equal(lines[1].includes(",IG OHLC,"), true);
+  assert.equal(lines[2].includes(",Yahoo Finance,"), true);
   assert.equal(csv.includes("password"), false);
   assert.equal(parseSeriesId("brent~BZ=F.csv")?.ticker, "BZ=F");
   assert.equal(seriesId("brent", "BZ=F"), "brent~BZ=F");
+});
+
+test("a flat reprint keeps an IG range and takes the new exchange close", () => {
+  const stored = [{ ...bar("2026-12-03", 560), open: 570, high: 575, low: 555, ohlcSource: "ig" as const }];
+  const incoming = [{ ...bar("2026-12-03", 561.5), open: 561.5, high: 561.5, low: 561.5, volume: 0 }];
+  const merged = mergePermanent(stored, incoming);
+  assert.equal(merged.changed, true);
+  assert.equal(merged.bars[0].open, 570);
+  assert.equal(merged.bars[0].close, 561.5);
+  assert.equal(merged.bars[0].high, 575);
+  assert.equal(merged.bars[0].low, 555);
+  assert.equal(merged.bars[0].ohlcSource, "ig");
 });
 
 test("contract files stay separate from the continuous file", () => {

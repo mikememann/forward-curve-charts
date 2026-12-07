@@ -182,6 +182,16 @@ export async function loadIgBars(
   return { bars, allowance, deep: probed };
 }
 
+/**
+ * The newest daily bars only, one request, no further pages.
+ * `max` is capped at 10 so a fill of a few close-only days cannot walk the archive.
+ */
+export async function fetchIgDailyLimit(epic: string, max: number): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {
+  const capped = Math.max(1, Math.min(10, Math.floor(max)));
+  const first = await readPricePage(epic, dailyRangeQuery({ max: capped }));
+  return { bars: first.bars, allowance: first.allowance };
+}
+
 /** Latest daily page, or one date window when walking backwards. Read-only. */
 export async function fetchIgDailyPage(epic: string, opts: { from?: string | null; to?: string | null; max: number }): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {
   const first = await readPricePage(epic, dailyRangeQuery(opts));

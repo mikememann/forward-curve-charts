@@ -1,5 +1,6 @@
 import "server-only";
 import { readIgArchive } from "@/lib/igArchiveRun";
+import { fillIgOhlcTail, type IgOhlcFillResult } from "@/lib/igOhlcFillRun";
 import { warmEuronext, type EnxSymbol } from "@/lib/euronext";
 import { loadSourceBars } from "@/lib/longHistory";
 import { spreadLegs, whitePremium } from "@/lib/whprem";
@@ -27,6 +28,9 @@ export interface OhlcRun {
   kvWrites: number;
   error?: string;
   retryAt?: string;
+  igFilled?: string[];
+  igMissed?: string[];
+  igPoints?: number;
 }
 
 async function buildWhitePremium(): Promise<Bar[]> {
@@ -180,8 +184,26 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
   }
 
   const merged = mergePermanent(stored.bars, incoming);
-  const kvWrites = merged.changed ? await saveOhlc(base, merged.bars) : 0;
-  return finish(row, merged.bars, incoming, fetched, windowFrom, kvWrites, undefined, retryAt);
+  let bars = merged.bars;
+  let changed = merged.changed;
+  let igFill: IgOhlcFillResult | null = null;
+  if (row.mode !== "ig-archive") {
+    try {
+      igFill = await fillIgOhlcTail(row.marketId, row.ticker, bars);
+      bars = igFill.bars;
+      if (igFill.filled.length) changed = true;
+    } catch {
+      igFill = null;
+    }
+  }
+  const kvWrites = changed ? await saveOhlc(base, bars) : 0;
+  const run = finish(row, bars, incoming, fetched, windowFrom, kvWrites, undefined, retryAt);
+  if (igFill && (igFill.filled.length || igFill.missed.length || igFill.points)) {
+    run.igFilled = igFill.filled;
+    run.igMissed = igFill.missed;
+    run.igPoints = igFill.points;
+  }
+  return run;
 }
 
 function finish(row: HistorySeries, bars: Bar[], incoming: Bar[], fetched: string, windowFrom: number | null, kvWrites: number, error?: string, retryAt?: string): OhlcRun {

@@ -20,6 +20,8 @@ export interface Bar {
   low: number;
   close: number;
   volume: number;
+  /** Open, high and low came from IG. The close stays the exchange close. */
+  ohlcSource?: "ig";
 }
 
 export interface EnrichedBar extends Bar {

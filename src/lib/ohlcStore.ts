@@ -1,3 +1,4 @@
+import { barIsFlat } from "@/lib/history";
 import type { Bar } from "@/lib/types";
 
 /**
@@ -91,8 +92,9 @@ export function mergePermanent(stored: Bar[], incoming: Bar[]): { bars: Bar[]; c
   for (const bar of incoming) {
     const key = dayStamp(bar.time);
     const prev = map.get(key);
-    if (!prev || prev.time !== bar.time || prev.open !== bar.open || prev.high !== bar.high || prev.low !== bar.low || prev.close !== bar.close || prev.volume !== bar.volume) {
-      map.set(key, bar);
+    const next = prev?.ohlcSource === "ig" && barIsFlat(bar) ? retainIgRange(prev, bar) : bar;
+    if (!prev || prev.time !== next.time || prev.open !== next.open || prev.high !== next.high || prev.low !== next.low || prev.close !== next.close || prev.volume !== next.volume || prev.ohlcSource !== next.ohlcSource) {
+      map.set(key, next);
       changed = true;
     }
   }
@@ -155,17 +157,37 @@ function csvCell(value: string): string {
 
 /** Oldest first. Source and contract are labels, never credentials. */
 export function barsToCsv(bars: Bar[], source: string, contract: string): string {
-  const src = csvCell(source);
   const con = csvCell(contract);
   let out = "date,open,high,low,close,volume,source,contract\n";
   for (const bar of bars) {
-    out += `${dayStamp(bar.time)},${bar.open},${bar.high},${bar.low},${bar.close},${bar.volume},${src},${con}\n`;
+    const srcForBar = csvCell(bar.ohlcSource === "ig" ? "IG OHLC" : source);
+    out += `${dayStamp(bar.time)},${bar.open},${bar.high},${bar.low},${bar.close},${bar.volume},${srcForBar},${con}\n`;
   }
   return out;
 }
 
+/** A later close-only print keeps the IG open, high and low, and adopts the new exchange close. */
+function retainIgRange(prev: Bar, incoming: Bar): Bar {
+  const open = prev.open;
+  const close = incoming.close;
+  return {
+    ...prev,
+    time: incoming.time,
+    open,
+    high: Math.max(prev.high, open, close),
+    low: Math.min(prev.low, open, close),
+    close,
+    volume: incoming.volume,
+    ohlcSource: "ig",
+  };
+}
+
 export function compactBars(bars: Bar[]): number[][] {
-  return bars.map((bar) => [bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume]);
+  return bars.map((bar) => {
+    const row = [bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume];
+    if (bar.ohlcSource === "ig") row.push(1);
+    return row;
+  });
 }
 
 export function expandBars(raw: unknown): Bar[] {
@@ -175,7 +197,9 @@ export function expandBars(raw: unknown): Bar[] {
     if (!Array.isArray(row) || row.length < 5) continue;
     const [time, open, high, low, close, volume] = row;
     if (typeof time !== "number" || typeof open !== "number" || typeof high !== "number" || typeof low !== "number" || typeof close !== "number") continue;
-    bars.push({ time, open, high, low, close, volume: typeof volume === "number" ? volume : 0 });
+    const bar: Bar = { time, open, high, low, close, volume: typeof volume === "number" ? volume : 0 };
+    if (row[6] === 1) bar.ohlcSource = "ig";
+    bars.push(bar);
   }
   return bars;
 }
