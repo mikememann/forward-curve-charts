@@ -95,6 +95,28 @@ export async function buildDailyHistory(opts: {
   }
 
   const full = opts.depth === "full" || !onCloudflare();
+  if (!full && market?.sourceKind === "euronext" && (market.seriesId === "EBM" || market.seriesId === "EMA" || market.seriesId === "ECO") && opts.strip && opts.strip !== "front") {
+    const bars = await loadEuronextHistory(market.seriesId, opts.strip);
+    if (!bars.length) throw new DataError(`Euronext returned no ${market.seriesId} settlements for ${opts.strip}`, opts.strip);
+    const last = bars[bars.length - 1];
+    return {
+      bars,
+      warnings: [`One ${market.seriesId} contract (${opts.strip}), not the continuous series.`],
+      sourceLabel: `Euronext ${market.seriesId}`,
+      units: market.units,
+      quoteTime: last?.time ?? null,
+      shortName: market.seriesId,
+      exchangeName: "Euronext",
+      regularMarketPrice: last?.close ?? null,
+      currency: "EUR",
+      contractLabel: opts.strip,
+      iceContracts: null,
+      iceStrip: opts.strip,
+      closeOnly: seriesIsCloseOnly(bars),
+      infoNote: market.infoNote,
+      splice: null,
+    };
+  }
   if (!full && market) {
     const stored = await readOhlcBars(seriesId(market.id, opts.ticker));
     if (stored.bars.length) return serveStored(opts, stored.bars, stored.meta?.source ?? "Stored", stored.meta?.contract ?? null);

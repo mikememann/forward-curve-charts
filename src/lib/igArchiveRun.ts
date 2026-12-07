@@ -148,7 +148,18 @@ export async function igArchiveStatus(): Promise<{ reserve: number; allowance: A
       if (!isRollingSlot(row.epic)) continue;
       try {
         const live = await resolveLiveEpic(row.epic);
-        if (live !== row.epic) row.liveEpic = live;
+        if (live !== row.epic) {
+          row.liveEpic = live;
+          const stored = await readIgArchive(live);
+          if (stored.bars.length > row.bars) {
+            const earliest = stored.bars[0]?.time;
+            row.earliest = earliest ? isoDay(earliest) : row.earliest;
+            row.bars = stored.bars.length;
+            row.weeks = weeklyCount(stored.bars);
+            row.done = stored.done;
+            row.pending = !stored.done;
+          }
+        }
       } catch {
         /* Keep the catalog epic when the watchlist cannot be read. */
       }
