@@ -266,6 +266,12 @@ export async function daily(marketId: number, span: 1 | 2 | 3): Promise<IcePrint
   });
 }
 
+/** Today's 10-minute closes, without the on-disk cache. The cron aggregates these once. */
+export async function fetchIceTodayPrints(marketId: number): Promise<IcePrint[]> {
+  const url = `https://www.ice.com/marketdata/api/productguide/charting/data/current-day?marketId=${marketId}`;
+  return readPrints(url);
+}
+
 /** Today's 10-minute closes, merged into the persisted intraday cache. */
 export async function intraday(marketId: number): Promise<IcePrint[]> {
   const url = `https://www.ice.com/marketdata/api/productguide/charting/data/current-day?marketId=${marketId}`;

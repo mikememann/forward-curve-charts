@@ -286,7 +286,7 @@ export const lsegMarkets: Market[] = [
     nativeFrequency: "1d",
     licence: "Yahoo: free to view for personal analysis, not for redistribution",
     attribution: "Yahoo Finance",
-    infoNote: "Yahoo NBP=F is USD per MMBtu. On 26 Nov 2026 it was about 28.36, which matches ICE 217 p/therm times GBPUSD 1.31 divided by 10. It is not pence per therm. The longer history option beside the ICE series.",
+    infoNote: "Yahoo NBP=F settlement in USD per MMBtu. The close stays that settlement. Open, high and low for a new session come from ICE's 10-minute NBP prints (p/therm × 0.1 × that day's GBPUSD). Older close-only days in the recent window take their range from IG UK natural gas, converted the same way. It is not the ICE p/therm chart.",
     proxyNote: "Proxy unit. USD/MMBtu continuous, not the ICE p/therm front month.",
   },
   {
