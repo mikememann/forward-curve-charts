@@ -3,7 +3,7 @@ import { readStoredJson } from "@/lib/barStore";
 import { IG_ARCHIVE_RESERVE } from "@/lib/igArchive";
 import { readIgArchive } from "@/lib/igArchiveRun";
 import { currentAllowance, fetchIgDailyLimit, igConfigured } from "@/lib/ig";
-import { fillFlatTail, flatTailStart, igOhlcMarket, sessionDay } from "@/lib/igOhlcFill";
+import { fillFlatTail, igOhlcMarket, recentFlatIndexes, sessionDay } from "@/lib/igOhlcFill";
 import { resolveLiveEpic } from "@/lib/igRoll";
 import type { Bar } from "@/lib/types";
 
@@ -27,9 +27,9 @@ export async function fillIgOhlcTail(marketId: string, ticker: string, bars: Bar
   const kind = igOhlcMarket(marketId, ticker);
   const empty = { bars, filled: [] as string[], missed: [] as string[], points: 0, epic: null as string | null };
   if (!kind) return empty;
-  const start = flatTailStart(bars);
-  if (start >= bars.length) return empty;
-  const tail = bars.slice(start);
+  const indexes = recentFlatIndexes(bars);
+  if (!indexes.length) return empty;
+  const tail = indexes.map((index) => bars[index]);
   const epic = kind === "cocoa" ? COCOA_EPIC : await wheatEpic();
   let igBars: Bar[] = [];
   if (kind === "wheat") igBars = (await readIgArchive(epic)).bars;
