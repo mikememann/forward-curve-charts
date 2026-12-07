@@ -17,7 +17,9 @@ export async function GET() {
       ig: igConfigured(),
       agsi: secretPresent("AGSI_API_KEY"),
       chartsKv: await chartsKvBound(),
-      sourceKv: secretPresent("KV_REST_API_URL") && (secretPresent("KV_REST_API_TOKEN") || secretPresent("KV_REST_API_READ_ONLY_TOKEN")),
+      sourceKv: onCloudflare()
+        ? await chartsKvBound()
+        : secretPresent("KV_REST_API_URL") && (secretPresent("KV_REST_API_TOKEN") || secretPresent("KV_REST_API_READ_ONLY_TOKEN")),
     },
   }, 200, "intraday");
 }

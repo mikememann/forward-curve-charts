@@ -11,6 +11,11 @@ import type { Bar, CurveResponse } from "@/lib/types";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
+export type EnxSymbol = "EBM" | "EMA" | "ECO";
+
+const backoffUntil = new Map<string, number>();
+const backoffFails = new Map<string, number>();
+
 export interface EnxContract {
   md: string;
   label: string;
@@ -18,9 +23,10 @@ export interface EnxContract {
   settlement: number | null;
 }
 
-export async function loadEuronextContinuous(symbol: "EBM" | "EMA"): Promise<{ bars: Bar[]; rolls: string[] }> {
+export async function loadEuronextContinuous(symbol: EnxSymbol, maxContracts?: number): Promise<{ bars: Bar[]; rolls: string[] }> {
   const loadedContracts = await loadEuronextContracts(symbol);
-  const contracts = onCloudflare() ? loadedContracts.slice(0, 4) : loadedContracts;
+  const cap = maxContracts ?? (onCloudflare() ? 4 : loadedContracts.length);
+  const contracts = loadedContracts.slice(0, cap);
   const histories: { contract: EnxContract; bars: Bar[] }[] = [];
   for (const contract of contracts) {
     const bars = await loadEuronextHistory(symbol, contract.md);
@@ -46,7 +52,7 @@ export async function loadEuronextContinuous(symbol: "EBM" | "EMA"): Promise<{ b
   return { bars: rows.map(([, row]) => row.bar), rolls };
 }
 
-export async function loadEuronextCurve(symbol: "EBM" | "EMA", name: string): Promise<CurveResponse> {
+export async function loadEuronextCurve(symbol: EnxSymbol, name: string): Promise<CurveResponse> {
   const contracts = await loadEuronextContracts(symbol);
   const points = contracts.map((c) => ({
     ticker: c.md,
@@ -60,7 +66,7 @@ export async function loadEuronextCurve(symbol: "EBM" | "EMA", name: string): Pr
     monthAgoTimeUnix: null,
   }));
   return {
-    id: symbol === "EBM" ? "matif-wheat" : "matif-corn",
+    id: symbol === "EBM" ? "matif-wheat" : symbol === "EMA" ? "matif-corn" : "rapeseed",
     name,
     units: "EUR/t",
     decimals: 2,
@@ -74,7 +80,7 @@ export async function loadEuronextCurve(symbol: "EBM" | "EMA", name: string): Pr
   };
 }
 
-async function loadEuronextContracts(symbol: "EBM" | "EMA"): Promise<EnxContract[]> {
+export async function loadEuronextContracts(symbol: EnxSymbol): Promise<EnxContract[]> {
   const html = await enx(`https://live.euronext.com/en/ajax/getPricesFutures/commodities-futures/${symbol}/DPAR`, `https://live.euronext.com/en/product/commodities-futures/${symbol}-DPAR`);
   const contracts: EnxContract[] = [];
   const rowRe = /<tr\b[^>]*>([\s\S]*?)<\/tr>/g;
@@ -91,7 +97,7 @@ async function loadEuronextContracts(symbol: "EBM" | "EMA"): Promise<EnxContract
   return contracts;
 }
 
-async function loadEuronextHistory(symbol: "EBM" | "EMA", md: string): Promise<Bar[]> {
+export async function loadEuronextHistory(symbol: EnxSymbol, md: string): Promise<Bar[]> {
   const key = `enx:${symbol}:${md}`;
   const cached = await readStoredBars(key);
   const fresh = cached.length > 0 && Date.now() / 1000 - cached[cached.length - 1].time < 3 * 86_400;
@@ -117,7 +123,27 @@ async function loadEuronextHistory(symbol: "EBM" | "EMA", md: string): Promise<B
   return bars.length ? bars : cached;
 }
 
+/** One missing contract per call, then the stitched front series once each of the nearest four is cached. */
+export async function warmEuronext(symbol: EnxSymbol): Promise<{ pending: string | null; bars: Bar[]; rolls: string[]; contracts: EnxContract[] }> {
+  const contracts = (await loadEuronextContracts(symbol)).slice(0, 4);
+  for (const contract of contracts) {
+    const cached = await readStoredBars(`enx:${symbol}:${contract.md}`);
+    const fresh = cached.length > 0 && Date.now() / 1000 - cached[cached.length - 1].time < 3 * 86_400;
+    if (!fresh) {
+      const bars = await loadEuronextHistory(symbol, contract.md);
+      if (!bars.length) continue;
+      return { pending: contract.md, bars: [], rolls: [], contracts };
+    }
+  }
+  const stitched = await loadEuronextContinuous(symbol, 4);
+  return { pending: null, bars: stitched.bars, rolls: stitched.rolls, contracts };
+}
+
 async function enx(url: string, referer: string): Promise<string> {
+  const match = /([A-Z]{3})-DPAR|commodities-futures\/([A-Z]{3})/.exec(url);
+  const symbol = match?.[1] || match?.[2] || "ENX";
+  const until = backoffUntil.get(symbol) ?? 0;
+  if (Date.now() < until) throw new DataError(`Euronext ${symbol} is paused after an error`, symbol);
   const res = await fetch(url, {
     headers: {
       "User-Agent": UA,
@@ -127,7 +153,13 @@ async function enx(url: string, referer: string): Promise<string> {
     },
     cache: "no-store",
   });
-  if (!res.ok) throw new DataError(`Euronext HTTP ${res.status}`, url);
+  if (!res.ok) {
+    const fails = (backoffFails.get(symbol) ?? 0) + 1;
+    backoffFails.set(symbol, fails);
+    backoffUntil.set(symbol, Date.now() + Math.min(6 * 3_600_000, 30 * 60_000 * 2 ** (fails - 1)));
+    throw new DataError(`Euronext HTTP ${res.status}`, url);
+  }
+  backoffFails.set(symbol, 0);
   return res.text();
 }
 

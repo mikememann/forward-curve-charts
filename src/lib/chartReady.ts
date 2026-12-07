@@ -29,6 +29,8 @@ export interface ReadyHeader {
   warnings: string[];
   sma200Daily: number | null;
   fetchedAt: string;
+  iceContracts?: { marketId: number; strip: string; label: string; nearExpiry?: boolean }[];
+  iceStrip?: string | null;
 }
 
 /** Compact rows are [time, open, high, low, close, volume], oldest first. */

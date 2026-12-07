@@ -23,9 +23,10 @@ test("the same overlap is not a change", () => {
   assert.equal(mergePermanent(stored, [bar("2026-12-02", 91)]).changed, false);
 });
 
-test("the write pause covers 4 Dec 2026 and the hour picks the series", () => {
+test("the write pause lasts one UTC day and the hour picks the series", () => {
   assert.equal(kvWritesPaused(new Date("2026-12-04T14:40:00Z")), true);
   assert.equal(kvWritesPaused(new Date("2026-12-05T00:00:00Z")), false);
+  assert.equal(kvWritesPaused(new Date("2026-12-07T11:00:00Z")), false);
   assert.equal(rotationIndex(10, Date.parse("2026-12-05T15:00:00Z")), Date.parse("2026-12-05T15:00:00Z") / 3_600_000 % 10);
 });
 

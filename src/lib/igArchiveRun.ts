@@ -11,6 +11,7 @@ import {
   IG_ARCHIVE_RESERVE,
   isoDay,
   mergeArchive,
+  preferEmptyArchive,
   rollPageSize,
   sortIgMarkets,
   weeklyFromDaily,
@@ -211,12 +212,14 @@ export async function runIgArchive(opts?: { timeBudgetMs?: number; maxPages?: nu
   }
   const targets = archiveTargets(markets, live);
 
-  for (const market of targets) {
+  const pageTargets = opts?.maxPages === 1 ? preferEmptyArchive(targets, "CC.D.LCC.USS.IP") : targets;
+  for (const market of pageTargets) {
     if (Date.now() - started > budgetMs) {
       stopped = "time";
       break;
     }
     const archive = await readIgArchive(market.epic);
+    if (opts?.maxPages === 1 && archive.bars.length > 0) continue;
     if (!archive.bars.length) {
       const seeded = await readIgDepthCache(market.epic);
       if (seeded.length) {
@@ -235,8 +238,10 @@ export async function runIgArchive(opts?: { timeBudgetMs?: number; maxPages?: nu
         try {
           const got = await fetchIgDailyPage(market.epic, { to: null, max: size });
           await rememberAllowance(got.allowance);
+          const beforeFp = `${before}:${archive.bars.at(-1)?.time ?? 0}:${archive.bars.at(-1)?.close ?? 0}`;
           archive.bars = mergeArchive(archive.bars, got.bars);
-          await writeArchive(market.epic, archive);
+          const afterFp = `${archive.bars.length}:${archive.bars.at(-1)?.time ?? 0}:${archive.bars.at(-1)?.close ?? 0}`;
+          if (afterFp !== beforeFp) await writeArchive(market.epic, archive);
         } catch {
           stopped = "error";
           failure = "IG request failed while reading one archive page.";

@@ -487,7 +487,7 @@ export function Watchlist(props: Props) {
       </div>
       <section className="spread-box">
         <h3>Custom spreads</h3>
-        <p className="spread-help">Spaces around + − * /. Example: brent - wti. WHprem and GasSpread stay blank until you add the formula.</p>
+        <p className="spread-help">Spaces around + − * /. Example: brent - wti. GasSpread stays blank until you add the formula.</p>
         {props.spreads.map((s) => (
           <button key={s.id} className={`wl-row ${props.selectedId === s.id ? "active" : ""}`} onClick={() => props.onSelect(s.id)} type="button">
             <span className="wl-name">{s.name}</span>

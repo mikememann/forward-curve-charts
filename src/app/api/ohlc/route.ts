@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
     }
   }
   const market = marketId ? findMarket(marketId) : undefined;
-  if (onCloudflare() && timeframe === "1d" && format !== "csv" && !formula && market && source !== "ig") {
+  if (onCloudflare() && timeframe === "1d" && format !== "csv" && !formula && market && source !== "ig" && (!strip || strip === "front")) {
     const symbol = ticker || market.ticker;
     const stored = await readStoredRaw(readyKey(seriesId(market.id, symbol)));
     if (stored && stored.startsWith("{")) {

@@ -119,7 +119,15 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
       return quote;
     }
   }
-  if (view.sourceKind === "euronext" && (view.seriesId === "EBM" || view.seriesId === "EMA")) {
+  if ((view.sourceKind === "euronext" || view.id === "whprem") && view.ticker) {
+    const meta = await readOhlcMeta(seriesId(view.id, view.ticker));
+    const year = meta?.years.at(-1);
+    if (year) {
+      const bars = await readOhlcYear(seriesId(view.id, view.ticker), year);
+      if (bars.length) return lastQuote(view, view.sourceKind === "euronext" ? "Euronext" : "White premium", bars, "previous session");
+    }
+  }
+  if (view.sourceKind === "euronext" && (view.seriesId === "EBM" || view.seriesId === "EMA" || view.seriesId === "ECO")) {
     try {
       const loaded = await loadEuronextContinuous(view.seriesId);
       return lastQuote(view, `Euronext ${view.seriesId}`, loaded.bars, "previous session");

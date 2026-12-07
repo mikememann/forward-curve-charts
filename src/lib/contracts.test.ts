@@ -48,7 +48,7 @@ test("EBM=F is excluded and the layout keeps unavailable rows uncharted", () => 
 
 test("curves cover the futures book plus WTI and Henry Hub", () => {
   const ids = allCurves().map((c) => c.id).sort();
-  assert.deepEqual(ids, ["brent", "cocoa", "corn", "gold", "hh", "matif-corn", "matif-wheat", "nbp", "robusta", "sugar", "ttf", "uk-wheat", "wheat", "wti"]);
+  assert.deepEqual(ids, ["brent", "cocoa", "corn", "gold", "hh", "matif-corn", "matif-wheat", "nbp", "rapeseed", "robusta", "sugar", "ttf", "uk-wheat", "wheat", "wti"]);
   assert.equal(allCurves().find((c) => c.id === "cocoa")?.ice, true);
   assert.equal(catalog().some((m) => m.id === "uk-wheat" && m.source === "ice"), true);
   assert.equal(unavailableSeries.some((u) => u.id === "uk-wheat" || u.id === "white-sugar" || u.id === "london-cocoa-exact"), false);
