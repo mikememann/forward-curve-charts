@@ -304,6 +304,54 @@ function epicStrings(value: unknown, depth = 0): string[] {
   return [...new Set(out)];
 }
 
+export interface IgDaySnapshot {
+  status: number;
+  name: string;
+  marketStatus: string;
+  bid: number | null;
+  offer: number | null;
+  high: number | null;
+  low: number | null;
+  open: number | null;
+}
+
+function asNum(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  return null;
+}
+
+function quoteMid(value: unknown): number | null {
+  if (!value || typeof value !== "object") return asNum(value);
+  const row = value as { bid?: unknown; offer?: unknown; ask?: unknown; lastTraded?: unknown };
+  const bid = asNum(row.bid);
+  const offer = asNum(row.offer ?? row.ask);
+  if (bid != null && offer != null) return (bid + offer) / 2;
+  return asNum(row.lastTraded) ?? bid ?? offer;
+}
+
+/**
+ * Live market snapshot. GET /markets only, so the historical-data allowance is not used.
+ * Open is included when IG sends it.
+ */
+export async function readIgMarketSnapshot(epic: string): Promise<IgDaySnapshot> {
+  const res = await authed(`/markets/${encodeURIComponent(epic)}`, "3");
+  if (!res.ok) return { status: res.status, name: "", marketStatus: "", bid: null, offer: null, high: null, low: null, open: null };
+  const body = (await res.json()) as { instrument?: Record<string, unknown>; snapshot?: Record<string, unknown> };
+  const instrument = body.instrument ?? {};
+  const snapshot = body.snapshot ?? {};
+  return {
+    status: res.status,
+    name: typeof instrument.name === "string" ? instrument.name : "",
+    marketStatus: typeof snapshot.marketStatus === "string" ? snapshot.marketStatus : "",
+    bid: asNum(snapshot.bid),
+    offer: asNum(snapshot.offer),
+    high: asNum(snapshot.high),
+    low: asNum(snapshot.low),
+    open: quoteMid(snapshot.openPrice) ?? asNum(snapshot.open) ?? quoteMid(instrument.opening),
+  };
+}
+
 /** Instrument name only. This is not a price history request. */
 export async function lookupIgMarket(epic: string): Promise<{ epic: string; name: string; expiry: string | null; status: number }> {
   const res = await authed(`/markets/${encodeURIComponent(epic)}`, "3");

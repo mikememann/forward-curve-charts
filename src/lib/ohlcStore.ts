@@ -177,6 +177,8 @@ export function barsToCsv(bars: Bar[], source: string, contract: string): string
 export function barSourceLabel(bar: Bar, seriesSource: string): string {
   if (bar.ohlcSource === "ig") return "IG OHLC";
   if (bar.ohlcSource === "ice") return "ICE intraday";
+  if (bar.ohlcSource === "snapshot") return "IG snapshot";
+  if (bar.ohlcSource === "import") return "Imported CSV";
   return seriesSource;
 }
 
@@ -201,6 +203,8 @@ export function compactBars(bars: Bar[]): number[][] {
     const row = [bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume];
     if (bar.ohlcSource === "ig") row.push(1);
     else if (bar.ohlcSource === "ice") row.push(2);
+    else if (bar.ohlcSource === "snapshot") row.push(3);
+    else if (bar.ohlcSource === "import") row.push(4);
     return row;
   });
 }
@@ -215,6 +219,8 @@ export function expandBars(raw: unknown): Bar[] {
     const bar: Bar = { time, open, high, low, close, volume: typeof volume === "number" ? volume : 0 };
     if (row[6] === 1) bar.ohlcSource = "ig";
     else if (row[6] === 2) bar.ohlcSource = "ice";
+    else if (row[6] === 3) bar.ohlcSource = "snapshot";
+    else if (row[6] === 4) bar.ohlcSource = "import";
     bars.push(bar);
   }
   return bars;

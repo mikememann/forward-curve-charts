@@ -125,11 +125,11 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     if (year) {
       const bars = await readOhlcYear(seriesId(view.id, view.ticker), year);
       if (bars.length) {
-        const label = view.id === "palm-bursa" ? "IG Bursa FCPO" : view.sourceKind === "euronext" ? "Euronext" : "White premium";
+        const label = view.id === "palm-bursa" ? "IG snapshot" : view.sourceKind === "euronext" ? "Euronext" : "White premium";
         return lastQuote(view, label, bars, "previous session");
       }
     }
-    if (view.id === "palm-bursa") return blank(view, "Bursa palm history is filled by the daily job.");
+    if (view.id === "palm-bursa") return blank(view, "History starts 8 Dec 2026.");
   }
   if (view.sourceKind === "euronext" && (view.seriesId === "EBM" || view.seriesId === "EMA" || view.seriesId === "ECO")) {
     try {

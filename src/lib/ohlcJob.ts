@@ -35,7 +35,12 @@ export interface OhlcRun {
   igPoints?: number;
   igReverted?: string[];
   iceDay?: string | null;
-  palmPoints?: number;
+  palmDay?: string | null;
+  palmStatus?: string | null;
+  palmOpen?: number | null;
+  palmHigh?: number | null;
+  palmLow?: number | null;
+  palmClose?: number | null;
 }
 
 async function buildWhitePremium(): Promise<Bar[]> {
@@ -78,7 +83,7 @@ function isIce429(error: unknown): boolean {
   return error instanceof Error && error.message.includes("ICE HTTP 429");
 }
 
-export async function runOhlcUpdate(spec?: { marketId: string; mode?: string | null; ticker?: string | null }): Promise<OhlcRun> {
+export async function runOhlcUpdate(spec?: { marketId: string; mode?: string | null; ticker?: string | null; dry?: boolean }): Promise<OhlcRun> {
   const list = historySeries(presentMarkets().map((market) => ({
     id: market.id,
     name: market.name,
@@ -96,16 +101,16 @@ export async function runOhlcUpdate(spec?: { marketId: string; mode?: string | n
   if (!row) {
     return { ok: false, id: spec?.marketId ?? "", name: "", ticker: spec?.ticker ?? "", fetched: "none", windowFrom: null, incoming: 0, bars: 0, from: null, to: null, wrote: false, kvWrites: 0, error: "unknown series" };
   }
-  return updateOne(row);
+  return updateOne(row, spec?.dry === true);
 }
 
-async function updateOne(row: HistorySeries): Promise<OhlcRun> {
+async function updateOne(row: HistorySeries, dry = false): Promise<OhlcRun> {
   const id = seriesId(row.marketId, row.ticker);
   const stored = await readOhlcBars(id);
   let incoming: Bar[] = [];
   let fetched = "none";
   let windowFrom: number | null = null;
-  let palmPoints = 0;
+  let palm: { day: string | null; marketStatus: string | null; open: number | null; high: number | null; low: number | null; close: number | null } | null = null;
   const market = findMarket(row.marketId);
   const base = {
     id,
@@ -157,9 +162,9 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
     } else if (row.marketId === "palm-bursa") {
       const step = await stepPalm(stored.bars);
       incoming = step.bars;
-      fetched = step.fetched;
-      base.source = "IG Bursa FCPO";
-      palmPoints = step.points;
+      fetched = dry ? `dry:${step.fetched}` : step.fetched;
+      base.source = "IG snapshot";
+      palm = step;
     } else if (market?.sourceKind === "euronext" && (market.seriesId === "EBM" || market.seriesId === "EMA" || market.seriesId === "ECO")) {
       const step = await warmEuronext(market.seriesId as EnxSymbol);
       if (step.pending) return finish(row, stored.bars, [], `enx:${step.pending}`, null, 0);
@@ -222,7 +227,7 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
       iceDay = null;
     }
   }
-  const kvWrites = changed ? await saveOhlc(base, bars) : 0;
+  const kvWrites = changed && !dry ? await saveOhlc(base, bars) : 0;
   const run = finish(row, bars, incoming, fetched, windowFrom, kvWrites, undefined, retryAt);
   if (igFill && (igFill.filled.length || igFill.missed.length || igFill.points)) {
     run.igFilled = igFill.filled;
@@ -231,7 +236,14 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
     if (igFill.reverted.length) run.igReverted = igFill.reverted;
   }
   if (iceDay) run.iceDay = iceDay;
-  if (palmPoints) run.palmPoints = palmPoints;
+  if (palm) {
+    run.palmDay = palm.day;
+    run.palmStatus = palm.marketStatus;
+    run.palmOpen = palm.open;
+    run.palmHigh = palm.high;
+    run.palmLow = palm.low;
+    run.palmClose = palm.close;
+  }
   return run;
 }
 

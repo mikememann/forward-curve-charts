@@ -21,7 +21,7 @@ export interface Bar {
   close: number;
   volume: number;
   /** Open, high and low came from this feed. The close stays the exchange settlement. */
-  ohlcSource?: "ig" | "ice";
+  ohlcSource?: "ig" | "ice" | "snapshot" | "import";
 }
 
 export interface EnrichedBar extends Bar {
