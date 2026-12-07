@@ -113,12 +113,19 @@ export function pageQuery(resolution: string, max: number, pageNumber: number, p
 }
 
 /** Mid of bid and ask. Last traded is used only when one side of the quote is missing. */
+function asNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  return null;
+}
+
 export function igMid(quote: IgQuote | undefined): number | null {
   if (!quote) return null;
-  const bid = typeof quote.bid === "number" ? quote.bid : null;
-  const ask = typeof quote.ask === "number" ? quote.ask : null;
+  const bid = asNumber(quote.bid);
+  const ask = asNumber(quote.ask);
   if (bid != null && ask != null) return (bid + ask) / 2;
-  if (typeof quote.lastTraded === "number") return quote.lastTraded;
+  const last = asNumber(quote.lastTraded);
+  if (last != null) return last;
   return bid ?? ask;
 }
 
