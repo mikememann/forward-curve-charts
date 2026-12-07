@@ -1,6 +1,8 @@
 import "server-only";
 import { readIgArchive } from "@/lib/igArchiveRun";
 import { fillIgOhlcTail, type IgOhlcFillResult } from "@/lib/igOhlcFillRun";
+import { decorateNbp } from "@/lib/nbpCandlesRun";
+import { stepPalm } from "@/lib/palmBursa";
 import { warmEuronext, type EnxSymbol } from "@/lib/euronext";
 import { loadSourceBars } from "@/lib/longHistory";
 import { spreadLegs, whitePremium } from "@/lib/whprem";
@@ -31,6 +33,8 @@ export interface OhlcRun {
   igFilled?: string[];
   igMissed?: string[];
   igPoints?: number;
+  iceDay?: string | null;
+  palmPoints?: number;
 }
 
 async function buildWhitePremium(): Promise<Bar[]> {
@@ -100,6 +104,7 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
   let incoming: Bar[] = [];
   let fetched = "none";
   let windowFrom: number | null = null;
+  let palmPoints = 0;
   const market = findMarket(row.marketId);
   const base = {
     id,
@@ -148,6 +153,12 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
       incoming = mergePermanent(incoming, built).bars;
       fetched = "whprem";
       base.source = "ICE No.5 − No.11";
+    } else if (row.marketId === "palm-bursa") {
+      const step = await stepPalm(stored.bars);
+      incoming = step.bars;
+      fetched = step.fetched;
+      base.source = "IG Bursa FCPO";
+      palmPoints = step.points;
     } else if (market?.sourceKind === "euronext" && (market.seriesId === "EBM" || market.seriesId === "EMA" || market.seriesId === "ECO")) {
       const step = await warmEuronext(market.seriesId as EnxSymbol);
       if (step.pending) return finish(row, stored.bars, [], `enx:${step.pending}`, null, 0);
@@ -196,6 +207,20 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
       igFill = null;
     }
   }
+  let iceDay: string | null = null;
+  if (row.marketId === "nbp-mmbtu" && row.ticker === "NBP=F") {
+    try {
+      const nbp = await decorateNbp(bars);
+      bars = nbp.bars;
+      if (nbp.changed) changed = true;
+      iceDay = nbp.iceDay;
+      if (nbp.igFilled.length || nbp.igMissed.length || nbp.igPoints) {
+        igFill = { bars, filled: nbp.igFilled, missed: nbp.igMissed, points: nbp.igPoints, epic: null };
+      }
+    } catch {
+      iceDay = null;
+    }
+  }
   const kvWrites = changed ? await saveOhlc(base, bars) : 0;
   const run = finish(row, bars, incoming, fetched, windowFrom, kvWrites, undefined, retryAt);
   if (igFill && (igFill.filled.length || igFill.missed.length || igFill.points)) {
@@ -203,6 +228,8 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
     run.igMissed = igFill.missed;
     run.igPoints = igFill.points;
   }
+  if (iceDay) run.iceDay = iceDay;
+  if (palmPoints) run.palmPoints = palmPoints;
   return run;
 }
 

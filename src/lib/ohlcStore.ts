@@ -33,7 +33,7 @@ export function rotationIndex(length: number, nowMs: number): number {
 /** A larger file is exported one year at a time so the response stays small. */
 export const CSV_FULL_MAX = 3000;
 
-const PRIORITY = ["brent", "gold", "wti", "corn", "gbpusd", "wheat", "ttf", "ftse", "nvda", "bp", "gbpeur", "gbpzar", "gbpsek", "cocoa", "sugar", "whprem", "rapeseed", "robusta", "us-cocoa", "sugar-11", "eurusd", "ez-pmi", "uk-pmi"];
+const PRIORITY = ["brent", "gold", "wti", "corn", "gbpusd", "wheat", "ttf", "nbp-mmbtu", "palm-bursa", "ftse", "nvda", "bp", "gbpeur", "gbpzar", "gbpsek", "cocoa", "sugar", "whprem", "rapeseed", "robusta", "us-cocoa", "sugar-11", "eurusd", "ez-pmi", "uk-pmi"];
 
 export interface SeriesRef {
   id: string;
@@ -92,7 +92,7 @@ export function mergePermanent(stored: Bar[], incoming: Bar[]): { bars: Bar[]; c
   for (const bar of incoming) {
     const key = dayStamp(bar.time);
     const prev = map.get(key);
-    const next = prev?.ohlcSource === "ig" && barIsFlat(bar) ? retainIgRange(prev, bar) : bar;
+    const next = prev?.ohlcSource && barIsFlat(bar) ? retainSourcedRange(prev, bar) : bar;
     if (!prev || prev.time !== next.time || prev.open !== next.open || prev.high !== next.high || prev.low !== next.low || prev.close !== next.close || prev.volume !== next.volume || prev.ohlcSource !== next.ohlcSource) {
       map.set(key, next);
       changed = true;
@@ -160,14 +160,20 @@ export function barsToCsv(bars: Bar[], source: string, contract: string): string
   const con = csvCell(contract);
   let out = "date,open,high,low,close,volume,source,contract\n";
   for (const bar of bars) {
-    const srcForBar = csvCell(bar.ohlcSource === "ig" ? "IG OHLC" : source);
+    const srcForBar = csvCell(barSourceLabel(bar, source));
     out += `${dayStamp(bar.time)},${bar.open},${bar.high},${bar.low},${bar.close},${bar.volume},${srcForBar},${con}\n`;
   }
   return out;
 }
 
-/** A later close-only print keeps the IG open, high and low, and adopts the new exchange close. */
-function retainIgRange(prev: Bar, incoming: Bar): Bar {
+export function barSourceLabel(bar: Bar, seriesSource: string): string {
+  if (bar.ohlcSource === "ig") return "IG OHLC";
+  if (bar.ohlcSource === "ice") return "ICE intraday";
+  return seriesSource;
+}
+
+/** A later close-only print keeps the sourced open, high and low, and adopts the new settlement close. */
+function retainSourcedRange(prev: Bar, incoming: Bar): Bar {
   const open = prev.open;
   const close = incoming.close;
   return {
@@ -178,7 +184,7 @@ function retainIgRange(prev: Bar, incoming: Bar): Bar {
     low: Math.min(prev.low, open, close),
     close,
     volume: incoming.volume,
-    ohlcSource: "ig",
+    ohlcSource: prev.ohlcSource,
   };
 }
 
@@ -186,6 +192,7 @@ export function compactBars(bars: Bar[]): number[][] {
   return bars.map((bar) => {
     const row = [bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume];
     if (bar.ohlcSource === "ig") row.push(1);
+    else if (bar.ohlcSource === "ice") row.push(2);
     return row;
   });
 }
@@ -199,6 +206,7 @@ export function expandBars(raw: unknown): Bar[] {
     if (typeof time !== "number" || typeof open !== "number" || typeof high !== "number" || typeof low !== "number" || typeof close !== "number") continue;
     const bar: Bar = { time, open, high, low, close, volume: typeof volume === "number" ? volume : 0 };
     if (row[6] === 1) bar.ohlcSource = "ig";
+    else if (row[6] === 2) bar.ohlcSource = "ice";
     bars.push(bar);
   }
   return bars;

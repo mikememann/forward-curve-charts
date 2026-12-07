@@ -1,5 +1,6 @@
 import { allowKvWrites, onCloudflare } from "@/lib/barStore";
 import { cronShouldRun } from "@/lib/cachePolicy";
+import { searchIgMarkets } from "@/lib/ig";
 import { json } from "@/lib/http";
 import { rebuildOhlcIndex, writeChartReady } from "@/lib/ohlcDb";
 import { runOhlcUpdate } from "@/lib/ohlcJob";
@@ -21,6 +22,14 @@ export async function GET(req: Request) {
   if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) return json({ ok: false, error: "unauthorized" }, 401);
   allowKvWrites(true);
   const url = new URL(req.url);
+  const igSearch = url.searchParams.get("igsearch")?.trim() ?? "";
+  if (igSearch) {
+    const markets = await searchIgMarkets(igSearch.slice(0, 40));
+    return json({
+      ok: true,
+      markets: markets.slice(0, 20).map((row) => ({ epic: row.epic, name: row.name, expiry: row.expiry })),
+    });
+  }
   if (url.searchParams.get("index") === "1") {
     const index = await rebuildOhlcIndex();
     return json({ ok: true, index });

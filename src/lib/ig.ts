@@ -186,8 +186,8 @@ export async function loadIgBars(
  * The newest daily bars only, one request, no further pages.
  * `max` is capped at 10 so a fill of a few close-only days cannot walk the archive.
  */
-export async function fetchIgDailyLimit(epic: string, max: number): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {
-  const capped = Math.max(1, Math.min(10, Math.floor(max)));
+export async function fetchIgDailyLimit(epic: string, max: number, cap = 10): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {
+  const capped = Math.max(1, Math.min(cap, Math.floor(max)));
   const first = await readPricePage(epic, dailyRangeQuery({ max: capped }));
   return { bars: first.bars, allowance: first.allowance };
 }
@@ -210,13 +210,17 @@ export async function fetchIgDailyPage(epic: string, opts: { from?: string | nul
 }
 
 /** Market search. Used to find the current Month slot when the watchlist does not list that family. */
-export async function searchIgMarkets(term: string): Promise<{ epic: string; expiry: string | null }[]> {
+export async function searchIgMarkets(term: string): Promise<{ epic: string; name: string; expiry: string | null }[]> {
   const res = await authed(`/markets?searchTerm=${encodeURIComponent(term)}`, "1");
   if (!res.ok) return [];
-  const body = (await res.json()) as { markets?: { epic?: string; expiry?: string | null }[] };
+  const body = (await res.json()) as { markets?: { epic?: string; instrumentName?: string; expiry?: string | null }[] };
   return (body.markets ?? [])
     .filter((row) => row.epic)
-    .map((row) => ({ epic: row.epic as string, expiry: row.expiry ?? null }));
+    .map((row) => ({
+      epic: row.epic as string,
+      name: row.instrumentName || "",
+      expiry: row.expiry ?? null,
+    }));
 }
 
 export async function readIgDepthCache(epic: string): Promise<Bar[]> {
