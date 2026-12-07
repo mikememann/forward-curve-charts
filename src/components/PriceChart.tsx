@@ -4,6 +4,7 @@ import { hitTest, renderScene, type AvwapPath, type CloudSeg, type DrawScene } f
 import type { ChartType, IndicatorToggles, Tool } from "@/components/uiTypes";
 import { anchoredVwap, findDivergences } from "@/lib/indicators";
 import { indexForTime, newId, timeForIndex, type Drawing, type Point } from "@/lib/drawings";
+import { closeOnlyRuns, isFlatBar } from "@/lib/closeBars";
 import { logicalWindow, rangeStart, type RangePreset } from "@/lib/range";
 import type { Divergence, EnrichedBar, OhlcResponse } from "@/lib/types";
 import {
@@ -170,23 +171,11 @@ export function PriceChart(props: Props) {
 
     const decimals = props.payload.pence ? 2 : guessDecimals(props.payload);
     const priceFormat = { type: "price" as const, precision: decimals, minMove: 10 ** -decimals };
-    const flat = (b: EnrichedBar) => b.open === b.high && b.high === b.low && b.low === b.close;
-    const closeOnly = bars.every(flat);
-    const ranged = bars.filter((b) => !flat(b));
+    const closeOnly = bars.every(isFlatBar);
     const asLine = props.chartType === "line" || closeOnly;
+    const endsFlat = bars.length > 0 && isFlatBar(bars[bars.length - 1]);
     const ohlcOf = (rows: EnrichedBar[]) => rows.map((b) => ({ time: b.time as UTCTimestamp, open: b.open, high: b.high, low: b.low, close: b.close }));
     let main: ISeriesApi<SeriesType>;
-    if (!asLine && ranged.length !== bars.length) {
-      const closes = chart.addSeries(LineSeries, {
-        color: "#90a4ae",
-        lineWidth: 2,
-        priceLineVisible: false,
-        lastValueVisible: false,
-        priceFormat,
-      });
-      closes.setData(bars.map((b) => ({ time: b.time as UTCTimestamp, value: b.close })));
-      extraRef.current.push(closes);
-    }
     if (asLine) {
       main = chart.addSeries(LineSeries, { color: "#e6e6e6", lineWidth: 2, priceFormat });
       main.setData(bars.map((b) => ({ time: b.time as UTCTimestamp, value: b.close })));
@@ -196,8 +185,10 @@ export function PriceChart(props: Props) {
         downColor: DN,
         thinBars: false,
         priceFormat,
+        lastValueVisible: !endsFlat,
+        priceLineVisible: !endsFlat,
       });
-      main.setData(ohlcOf(ranged));
+      main.setData(ohlcOf(bars));
     } else {
       main = chart.addSeries(CandlestickSeries, {
         upColor: UP,
@@ -207,8 +198,32 @@ export function PriceChart(props: Props) {
         wickUpColor: UP,
         wickDownColor: DN,
         priceFormat,
+        lastValueVisible: !endsFlat,
+        priceLineVisible: !endsFlat,
       });
-      main.setData(ohlcOf(ranged));
+      main.setData(ohlcOf(bars));
+    }
+    if (!asLine && endsFlat) {
+      const runs = closeOnlyRuns(bars);
+      runs.forEach((run, index) => {
+        const lastRun = index === runs.length - 1;
+        const closes = chart.addSeries(LineSeries, {
+          color: "#e6e6e6",
+          lineWidth: 2,
+          priceLineVisible: lastRun,
+          lastValueVisible: lastRun,
+          priceFormat,
+        });
+        closes.setData(run.map((b) => ({ time: b.time as UTCTimestamp, value: b.close })));
+        createSeriesMarkers(closes, run.filter(isFlatBar).map((b) => ({
+          time: b.time as UTCTimestamp,
+          position: "inBar" as const,
+          color: "#e6e6e6",
+          shape: "circle" as const,
+          size: 2,
+        })));
+        extraRef.current.push(closes);
+      });
     }
     seriesRef.current = main;
 
