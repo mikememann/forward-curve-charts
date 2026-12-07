@@ -37,7 +37,7 @@ test("the exchange close stays, and the IG range is widened to hold it", () => {
 });
 
 test("only the close-only tail is filled, and a day IG does not have is left flat", () => {
-  const bars = [day("2026-11-27", 4269, 20), day("2026-11-30", 4108), day("2026-12-01", 4155)];
+  const bars = [day("2026-11-27", 4269, 20), day("2026-11-30", 4108), day("2026-12-01", 4155), day("2026-12-07", 4458, 10)];
   const ig = [day("2026-11-30", 4223, 30)];
   const result = fillFlatTail(bars, ig);
   assert.deepEqual(result.filled, ["2026-11-30"]);
@@ -47,4 +47,6 @@ test("only the close-only tail is filled, and a day IG does not have is left fla
   assert.equal(result.bars[1].ohlcSource, "ig");
   assert.equal(result.bars[1].close, 4108);
   assert.equal(result.bars[2].open, 4155);
+  assert.equal(result.bars[3].ohlcSource, undefined);
+  assert.equal(result.bars[3].high, 4458 + 10);
 });
