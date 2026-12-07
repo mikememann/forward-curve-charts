@@ -1,6 +1,6 @@
 import { allowKvWrites, onCloudflare } from "@/lib/barStore";
 import { cronShouldRun } from "@/lib/cachePolicy";
-import { searchIgMarkets } from "@/lib/ig";
+import { browseIgNavigation, searchIgMarkets } from "@/lib/ig";
 import { json } from "@/lib/http";
 import { rebuildOhlcIndex, writeChartReady } from "@/lib/ohlcDb";
 import { runOhlcUpdate } from "@/lib/ohlcJob";
@@ -22,6 +22,11 @@ export async function GET(req: Request) {
   if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) return json({ ok: false, error: "unauthorized" }, 401);
   allowKvWrites(true);
   const url = new URL(req.url);
+  const ignav = url.searchParams.get("ignav");
+  if (ignav != null) {
+    const tree = await browseIgNavigation(ignav === "root" ? null : ignav.slice(0, 40));
+    return json({ ok: true, nodes: tree.nodes.slice(0, 40), markets: tree.markets.slice(0, 40) });
+  }
   const igSearch = url.searchParams.get("igsearch")?.trim() ?? "";
   if (igSearch) {
     const markets = await searchIgMarkets(igSearch.slice(0, 40));
