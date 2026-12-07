@@ -196,6 +196,14 @@ export async function fetchIgDailyLimit(epic: string, max: number, cap = 10): Pr
   return { bars: second.bars, allowance: second.allowance ?? first.allowance };
 }
 
+/** One dated daily window. Used when a market ignores the open-ended max request. */
+export async function fetchIgDailyBetween(epic: string, max: number, from: string, to: string): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {
+  const capped = Math.max(1, Math.min(250, Math.floor(max)));
+  const params = dailyRangeQuery({ max: capped, from, to });
+  const page = await readPricePage(epic, params);
+  return { bars: page.bars, allowance: page.allowance };
+}
+
 /** Latest daily page, or one date window when walking backwards. Read-only. */
 export async function fetchIgDailyPage(epic: string, opts: { from?: string | null; to?: string | null; max: number }): Promise<{ bars: Bar[]; allowance: IgAllowance | null }> {
   const first = await readPricePage(epic, dailyRangeQuery(opts));
