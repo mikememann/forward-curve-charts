@@ -35,6 +35,15 @@ export function rollPageSize(remaining: number | null): number {
   return Math.min(IG_ROLL_PAGE, archivePageSize(remaining));
 }
 
+/**
+ * The one daily page should fill an archive that has no bars before it
+ * rewrites a file that already has them. A known large file can be deferred.
+ */
+export function preferEmptyArchive<T extends { epic: string }>(targets: T[], deferEpic?: string): T[] {
+  if (!deferEpic) return targets;
+  return [...targets.filter((row) => row.epic !== deferEpic), ...targets.filter((row) => row.epic === deferEpic)];
+}
+
 /** Live roll epics are fetched first, and only for a short recent window. */
 export function archiveTargets<T extends { id: string; epic: string }>(
   catalog: T[],

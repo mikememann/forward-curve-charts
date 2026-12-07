@@ -18,7 +18,7 @@ export interface CurveDef {
   /** ICE charting curve. `spec` is null and loadCurve is not used. */
   ice: boolean;
   /** Euronext commodity root, when this curve is not a Yahoo chain. */
-  euronext: "EBM" | "EMA" | null;
+  euronext: "EBM" | "EMA" | "ECO" | null;
   marketId: string | null;
 }
 

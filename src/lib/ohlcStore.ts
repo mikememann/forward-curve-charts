@@ -16,9 +16,12 @@ import type { Bar } from "@/lib/types";
 
 export const OVERLAP_SEC = 4 * 86400;
 
-/** History writes stay off through the end of the day the write cap was hit. */
+/**
+ * Writes were paused for the UTC day the free cap was hit.
+ * The next UTC midnight lifts it. A later day is never paused by that date.
+ */
 export function kvWritesPaused(now = new Date()): boolean {
-  return now.toISOString().slice(0, 10) <= "2026-12-04";
+  return now.toISOString().slice(0, 10) === "2026-12-04";
 }
 
 /** Which series this hour owns. No cursor key, so a run does not write just to remember its place. */
@@ -29,7 +32,7 @@ export function rotationIndex(length: number, nowMs: number): number {
 /** A larger file is exported one year at a time so the response stays small. */
 export const CSV_FULL_MAX = 3000;
 
-const PRIORITY = ["brent", "gold", "wti", "corn", "gbpusd", "wheat", "ttf", "ftse", "nvda", "bp", "gbpeur", "gbpzar", "gbpsek", "cocoa", "sugar", "robusta", "us-cocoa", "sugar-11", "eurusd", "ez-pmi", "uk-pmi"];
+const PRIORITY = ["brent", "gold", "wti", "corn", "gbpusd", "wheat", "ttf", "ftse", "nvda", "bp", "gbpeur", "gbpzar", "gbpsek", "cocoa", "sugar", "whprem", "rapeseed", "robusta", "us-cocoa", "sugar-11", "eurusd", "ez-pmi", "uk-pmi"];
 
 export interface SeriesRef {
   id: string;

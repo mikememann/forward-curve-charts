@@ -20,7 +20,7 @@ import { loadRolledIgBars } from "@/lib/igSeries";
 import { IG_LOW_ALLOWANCE, IG_MAX_BARS } from "@/lib/sourceChain";
 import { loadContracts, loadIceSeries, pickContract } from "@/lib/ice";
 import type { MarketView } from "@/lib/marketModel";
-import { loadEuronextContinuous } from "@/lib/euronext";
+import { loadEuronextContinuous, loadEuronextHistory, type EnxSymbol } from "@/lib/euronext";
 import { loadExtra } from "@/lib/extraSeries";
 import { loadSplice } from "@/lib/spliceSeries";
 import { loadElexonDaily, loadEnergyDaily, loadExternal } from "@/lib/sources";
@@ -233,8 +233,22 @@ async function loadFree(
       splice: loaded.splice,
     };
   }
-  if (market?.sourceKind === "euronext" && (market.seriesId === "EBM" || market.seriesId === "EMA")) {
-    const loaded = await loadEuronextContinuous(market.seriesId);
+  if (market?.sourceKind === "euronext" && (market.seriesId === "EBM" || market.seriesId === "EMA" || market.seriesId === "ECO")) {
+    const symbol = market.seriesId as EnxSymbol;
+    if (opts.strip && opts.strip !== "front") {
+      const bars = await loadEuronextHistory(symbol, opts.strip);
+      return {
+        bars,
+        label: `Euronext ${symbol} ${opts.strip}`,
+        warnings: [],
+        exchangeName: "Euronext",
+        currency: "EUR",
+        shortName: symbol,
+        infoNote: "One listed contract. Not the continuous series, and not back-adjusted.",
+        splice: null,
+      };
+    }
+    const loaded = await loadEuronextContinuous(symbol);
     const rolls = loaded.rolls.slice(-6);
     return {
       bars: loaded.bars,

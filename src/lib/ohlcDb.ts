@@ -1,6 +1,7 @@
 import "server-only";
 import { listStoredKeys, readStoredJson, readStoredRaw, writeStoredJson, writeStoredRaw } from "@/lib/barStore";
 import { chartReadyJson, readyKey, sma200 } from "@/lib/chartReady";
+import { loadEuronextContracts, type EnxSymbol } from "@/lib/euronext";
 import { CLOSE_ONLY_NOTE } from "@/lib/history";
 import { delayNoteFor, findMarket } from "@/lib/marketModel";
 import {
@@ -205,6 +206,20 @@ export async function writeChartReady(marketId: string, ticker: string, rows?: n
   }
   const closeOnly = compact.every((row) => row[1] === row[2] && row[2] === row[3] && row[3] === row[4]);
   if (closeOnly) warnings.push(CLOSE_ONLY_NOTE);
+  let iceContracts: { marketId: number; strip: string; label: string; nearExpiry?: boolean }[] | undefined;
+  if (market?.sourceKind === "euronext" && (market.seriesId === "EBM" || market.seriesId === "EMA" || market.seriesId === "ECO")) {
+    try {
+      const listed = await loadEuronextContracts(market.seriesId as EnxSymbol);
+      iceContracts = listed.slice(0, 12).map((contract, index) => ({
+        marketId: index + 1,
+        strip: contract.md,
+        label: contract.label,
+        nearExpiry: index === 0,
+      }));
+    } catch {
+      iceContracts = undefined;
+    }
+  }
   const text = chartReadyJson({
     ticker,
     marketId,
@@ -226,6 +241,8 @@ export async function writeChartReady(marketId: string, ticker: string, rows?: n
     warnings,
     sma200Daily: sma200(compact),
     fetchedAt: new Date().toISOString(),
+    iceContracts,
+    iceStrip: "front",
   }, compact);
   await writeStoredRaw(key, text);
   return true;

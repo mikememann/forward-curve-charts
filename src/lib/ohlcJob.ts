@@ -1,6 +1,9 @@
 import "server-only";
 import { readIgArchive } from "@/lib/igArchiveRun";
+import { warmEuronext, type EnxSymbol } from "@/lib/euronext";
 import { loadSourceBars } from "@/lib/longHistory";
+import { spreadLegs, whitePremium } from "@/lib/whprem";
+import { yahooDaily } from "@/lib/yahoo";
 import { findMarket, presentMarkets } from "@/lib/marketModel";
 import { clearIceBackoff, iceRetryAt, noteIce429, readOhlcBars, saveOhlc } from "@/lib/ohlcDb";
 import { historySeries, mergePermanent, overlapFrom, rotationIndex, seriesId, type HistorySeries } from "@/lib/ohlcStore";
@@ -24,6 +27,27 @@ export interface OhlcRun {
   kvWrites: number;
   error?: string;
   retryAt?: string;
+}
+
+async function buildWhitePremium(): Promise<Bar[]> {
+  const white = await readOhlcBars(seriesId("sugar", "ICE:W"));
+  if (!white.bars.length) throw new Error("London No.5 is not in the daily store yet.");
+  const from = white.bars[0].time;
+  const to = white.bars[white.bars.length - 1].time + 86_400;
+  const legs = spreadLegs(from, to);
+  const raws = new Map<string, Bar[]>();
+  for (const ticker of [...new Set(legs.map((leg) => leg.rawTicker))]) {
+    try {
+      raws.set(ticker, (await yahooDaily(ticker, from)).bars);
+    } catch {
+      raws.set(ticker, []);
+    }
+  }
+  const bars: Bar[] = [];
+  for (const leg of legs) bars.push(...whitePremium(white.bars, raws.get(leg.rawTicker) ?? [], leg.from, leg.to));
+  bars.sort((a, b) => a.time - b.time);
+  if (!bars.length) throw new Error("No.5 and No.11 do not overlap, so the premium is empty.");
+  return bars;
 }
 
 function since(bars: Bar[], fromUnix: number | null): Bar[] {
@@ -110,6 +134,17 @@ async function updateOne(row: HistorySeries): Promise<OhlcRun> {
         base.source = loaded.label;
         await clearIceBackoff(row.marketId);
       }
+    } else if (row.marketId === "whprem") {
+      const built = await buildWhitePremium();
+      incoming = mergePermanent(incoming, built).bars;
+      fetched = "whprem";
+      base.source = "ICE No.5 − No.11";
+    } else if (market?.sourceKind === "euronext" && (market.seriesId === "EBM" || market.seriesId === "EMA" || market.seriesId === "ECO")) {
+      const step = await warmEuronext(market.seriesId as EnxSymbol);
+      if (step.pending) return finish(row, stored.bars, [], `enx:${step.pending}`, null, 0);
+      incoming = step.bars;
+      fetched = "enx";
+      base.source = `Euronext ${market.seriesId}`;
     } else if (yahoo && row.mode !== "ig-archive") {
       windowFrom = last == null ? null : overlapFrom(last);
       const loaded = await loadSourceBars({ market, ticker: row.ticker, strip: "front" }, windowFrom);

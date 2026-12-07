@@ -14,6 +14,7 @@
  * A market with `igEpic` can also show IG's own points, labelled separately.
  */
 import type { SourceChain } from "@/lib/types";
+import { WHPREM_NOTE } from "@/lib/whprem";
 
 export const GROUPS = [
   "Energy",
@@ -104,7 +105,7 @@ export interface CurveConfig {
   /** How many listed months to request, starting at the front. */
   count?: number;
   /** Euronext root when the curve is the live settlement board, not Yahoo. */
-  euronext?: "EBM" | "EMA";
+  euronext?: "EBM" | "EMA" | "ECO";
   /**
    * Contract list for the curve when it differs from `contract`
    * (TTF has no single chart contract). minDaysToExpiry is ignored:
@@ -426,6 +427,22 @@ export const markets: Market[] = [
     },
     igEpic: "CC.D.LSU.USS.IP",
     sourceChain: IG_THEN_FREE,
+  },
+  {
+    id: "whprem",
+    name: "Sugar white premium",
+    group: "Softs/Grains",
+    units: "USD/t",
+    assetClass: "future",
+    decimals: 2,
+    ticker: "WHPREM",
+    dailyOnly: true,
+    exactness: "exact",
+    ric: "S)WHprem",
+    alsoIn: "LSEG · Main",
+    licence: "ICE and Yahoo: free to view for personal analysis, not for redistribution",
+    attribution: "ICE Futures Europe No.5; Yahoo Finance No.11",
+    infoNote: WHPREM_NOTE,
   },
   {
     id: "corn",
