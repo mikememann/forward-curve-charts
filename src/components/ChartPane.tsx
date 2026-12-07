@@ -125,7 +125,7 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
         });
     if (!spread && settings.timeframe === "1d") params.set("bars", String(HISTORY_BARS_1D));
     if (!spread && settings.timeframe === "1w") params.set("bars", String(HISTORY_BARS_1W));
-    if (!spread && viewModel?.sourceKind === "ice") params.set("strip", settings.strip || "front");
+    if (!spread && (viewModel?.sourceKind === "ice" || viewModel?.sourceKind === "euronext")) params.set("strip", settings.strip || "front");
     if (!spread && settings.source && settings.source !== "auto") params.set("source", settings.source);
     const url = `/api/ohlc?${params}`;
     fetchOhlc(url)

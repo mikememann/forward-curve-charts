@@ -8,6 +8,28 @@ export function readyKey(seriesId: string): string {
   return `ohlc:v1:ready:${seriesId}`;
 }
 
+/** One pre-serialised body for a named delivery, so picking that contract is a single KV read. */
+export function contractReadyKey(seriesId: string, strip: string): string {
+  return `${readyKey(seriesId)}:${strip}`;
+}
+
+/** True when the stored chart string already holds this exact bar list. */
+export function readyCovers(text: string, rows: number[][]): boolean {
+  const last = rows[rows.length - 1];
+  if (!text.startsWith("{") || !last) return false;
+  const marker = `"time":${last[0]},"open":${last[1]},"high":${last[2]},"low":${last[3]},"close":${last[4]},"volume":${last[5] ?? 0}}`;
+  if (!text.includes(marker)) return false;
+  let count = 0;
+  let from = 0;
+  for (;;) {
+    const at = text.indexOf('"time":', from);
+    if (at < 0) break;
+    count++;
+    from = at + 7;
+  }
+  return count === rows.length;
+}
+
 export interface ReadyHeader {
   ticker: string;
   marketId: string;

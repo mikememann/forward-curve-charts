@@ -1,6 +1,6 @@
 import { onCloudflare, readStoredRaw } from "@/lib/barStore";
 import { cacheControl, ohlcCacheKind } from "@/lib/cachePolicy";
-import { readyKey } from "@/lib/chartReady";
+import { contractReadyKey, readyKey } from "@/lib/chartReady";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { findMarket } from "@/lib/marketModel";
 import { seriesId } from "@/lib/ohlcStore";
@@ -47,6 +47,19 @@ export async function GET(req: NextRequest) {
     }
   }
   const market = marketId ? findMarket(marketId) : undefined;
+  if (onCloudflare() && timeframe === "1d" && format !== "csv" && !formula && market?.sourceKind === "euronext" && strip && strip !== "front") {
+    const symbol = ticker || market.ticker;
+    const stored = await readStoredRaw(contractReadyKey(seriesId(market.id, symbol), strip));
+    if (stored && stored.startsWith("{")) {
+      return new Response(stored, {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": cacheControl("daily"),
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+  }
   if (onCloudflare() && timeframe === "1d" && format !== "csv" && !formula && market && source !== "ig" && (!strip || strip === "front")) {
     const symbol = ticker || market.ticker;
     const stored = await readStoredRaw(readyKey(seriesId(market.id, symbol)));

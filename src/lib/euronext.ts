@@ -1,7 +1,10 @@
 import "server-only";
-import { onCloudflare, readStoredBars, writeStoredBars } from "@/lib/barStore";
+import { onCloudflare, readStoredBars, readStoredRaw, writeStoredBars, writeStoredRaw } from "@/lib/barStore";
+import { chartReadyJson, contractReadyKey, readyCovers, sma200 } from "@/lib/chartReady";
 import { curveSpreads, trimCurve } from "@/lib/curveMath";
 import { DataError } from "@/lib/errors";
+import { findMarket } from "@/lib/marketModel";
+import { seriesId } from "@/lib/ohlcStore";
 import type { Bar, CurveResponse } from "@/lib/types";
 
 /**
@@ -123,20 +126,93 @@ export async function loadEuronextHistory(symbol: EnxSymbol, md: string): Promis
   return bars.length ? bars : cached;
 }
 
-/** One missing contract per call, then the stitched front series once each of the nearest four is cached. */
+/**
+ * One missing contract chart per call, then the stitched front series once each
+ * listed contract has a pre-serialised body. The picker reads that body in one KV get.
+ */
 export async function warmEuronext(symbol: EnxSymbol): Promise<{ pending: string | null; bars: Bar[]; rolls: string[]; contracts: EnxContract[] }> {
-  const contracts = (await loadEuronextContracts(symbol)).slice(0, 4);
-  for (const contract of contracts) {
-    const cached = await readStoredBars(`enx:${symbol}:${contract.md}`);
-    const fresh = cached.length > 0 && Date.now() / 1000 - cached[cached.length - 1].time < 3 * 86_400;
-    if (!fresh) {
-      const bars = await loadEuronextHistory(symbol, contract.md);
-      if (!bars.length) continue;
-      return { pending: contract.md, bars: [], rolls: [], contracts };
-    }
+  const listed = await loadEuronextContracts(symbol);
+  const nearest = listed.slice(0, 4);
+  const wanted = listed.slice(0, 12);
+  const markerKey = `enx:${symbol}:readies`;
+  const have = parseReadyMarker(await readStoredRaw(markerKey));
+  const save = () => writeStoredRaw(markerKey, [...have].map(([md, last]) => `${md}@${last}`).join(","));
+  for (const contract of wanted) {
+    if (have.has(contract.md)) continue;
+    const bars = await loadEuronextHistory(symbol, contract.md);
+    const last = bars[bars.length - 1]?.time ?? 0;
+    if (bars.length) await publishContractReady(symbol, contract, bars, wanted);
+    have.set(contract.md, last);
+    await save();
+    return { pending: contract.md, bars: [], rolls: [], contracts: nearest };
+  }
+  for (const contract of nearest) {
+    const last = have.get(contract.md) ?? 0;
+    if (last > 0 && Date.now() / 1000 - last < 3 * 86_400) continue;
+    const bars = await loadEuronextHistory(symbol, contract.md);
+    if (!bars.length) break;
+    const wrote = await publishContractReady(symbol, contract, bars, wanted);
+    have.set(contract.md, bars[bars.length - 1].time);
+    await save();
+    if (wrote) return { pending: contract.md, bars: [], rolls: [], contracts: nearest };
+    break;
   }
   const stitched = await loadEuronextContinuous(symbol, 4);
-  return { pending: null, bars: stitched.bars, rolls: stitched.rolls, contracts };
+  return { pending: null, bars: stitched.bars, rolls: stitched.rolls, contracts: nearest };
+}
+
+function parseReadyMarker(raw: string | null): Map<string, number> {
+  const have = new Map<string, number>();
+  for (const part of (raw ?? "").split(",")) {
+    if (!part) continue;
+    const [md, last] = part.split("@");
+    if (md) have.set(md, Number(last) || 0);
+  }
+  return have;
+}
+
+const ENX_MARKET: Record<EnxSymbol, string> = { EBM: "matif-wheat", EMA: "matif-corn", ECO: "rapeseed" };
+
+/** Writes the contract chart body when the stored string does not already hold these bars. */
+async function publishContractReady(symbol: EnxSymbol, contract: EnxContract, bars: Bar[], listed: EnxContract[]): Promise<boolean> {
+  const market = findMarket(ENX_MARKET[symbol]);
+  const ticker = market?.ticker ?? `${symbol}-DPAR`;
+  const rows = bars.map((bar) => [bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume ?? 0]);
+  const key = contractReadyKey(seriesId(ENX_MARKET[symbol], ticker), contract.md);
+  const existing = await readStoredRaw(key);
+  if (existing && readyCovers(existing, rows)) return false;
+  const iceContracts = listed.slice(0, 12).map((row, index) => ({
+    marketId: index + 1,
+    strip: row.md,
+    label: row.label,
+    nearExpiry: index === 0,
+  }));
+  const text = chartReadyJson({
+    ticker,
+    marketId: ENX_MARKET[symbol],
+    name: market?.name ?? symbol,
+    currency: "EUR",
+    units: market?.units ?? "EUR/t",
+    pence: false,
+    instrumentName: contract.label,
+    exchange: "Euronext",
+    contractLabel: contract.label,
+    continuous: false,
+    proxyNote: null,
+    infoNote: `Euronext ${symbol} ${contract.label} only. Not the continuous series, and not back-adjusted. ${market?.infoNote ?? "Personal use only."}`,
+    exactness: market?.exactness ?? "exact",
+    licence: market?.licence ?? "Euronext: free to view for personal analysis, not for redistribution",
+    attribution: "Euronext",
+    source: `Euronext ${symbol}`,
+    delayNote: "Daily open, high, low and settlement. This is one listed contract.",
+    warnings: [`One ${symbol} contract (${contract.label}), not the continuous series.`],
+    sma200Daily: sma200(rows),
+    fetchedAt: new Date().toISOString(),
+    iceContracts,
+    iceStrip: contract.md,
+  }, rows);
+  await writeStoredRaw(key, text);
+  return true;
 }
 
 async function enx(url: string, referer: string): Promise<string> {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chartReadyJson, sma200 } from "./chartReady";
+import { chartReadyJson, contractReadyKey, readyCovers, sma200 } from "./chartReady";
 
 test("a ready chart body is valid JSON and keeps every bar", () => {
   const rows = [
@@ -35,4 +35,7 @@ test("a ready chart body is valid JSON and keeps every bar", () => {
   assert.equal(body.bars.length, 2);
   assert.equal(body.bars[1].close, 1.8);
   assert.equal(sma200(rows), null);
+  assert.equal(readyCovers(text, rows), true);
+  assert.equal(readyCovers(text, rows.slice(0, 1)), false);
+  assert.equal(contractReadyKey("rapeseed~ECO-DPAR", "01-05-2027"), "ohlc:v1:ready:rapeseed~ECO-DPAR:01-05-2027");
 });
