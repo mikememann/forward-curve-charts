@@ -126,6 +126,8 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
     if (!spread && settings.timeframe === "1d") params.set("bars", String(HISTORY_BARS_1D));
     if (!spread && settings.timeframe === "1w") params.set("bars", String(HISTORY_BARS_1W));
     if (!spread && (viewModel?.sourceKind === "ice" || viewModel?.sourceKind === "euronext")) params.set("strip", settings.strip || "front");
+    // The edge cached the continuous body against the first contract URLs. rev misses that entry.
+    if (!spread && viewModel?.sourceKind === "euronext") params.set("rev", "2");
     if (!spread && settings.source && settings.source !== "auto") params.set("source", settings.source);
     const url = `/api/ohlc?${params}`;
     fetchOhlc(url)
