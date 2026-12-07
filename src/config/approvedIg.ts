@@ -1,7 +1,8 @@
 /**
  * Read-only IG epics for charts Mike approved.
- * Empty until a market search names the epic. An empty epic skips the IG read.
+ * UK Natural Gas DFB is the rolling front. January, February and March are separate months.
+ * Crude Palm Oil DFB is the Bursa contract, not CME CPO.
  */
-/** UK Natural Gas, January 2027. IG search name "UK Natural Gas", expiry JAN-27. */
-export const NBP_IG_EPIC = "EN.D.ICENG.Month2.IP";
-export const PALM_IG_EPIC = "";
+export const NBP_IG_EPIC = "EN.D.ICENG.Month1.IP";
+/** Bursa-style crude palm oil. IG name "Crude Palm Oil", expiry DFB. Not CME CPO. */
+export const PALM_IG_EPIC = "CC.D.FCPO.USS.IP";
