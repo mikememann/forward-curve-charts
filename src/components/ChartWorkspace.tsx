@@ -4,7 +4,7 @@ import { unavailableSeries } from "@/config/lseg";
 import { autoFibDrawing, autoForkDrawing } from "@/components/autoDraw";
 import { CurveView } from "@/components/CurveView";
 import type { CompareSeries } from "@/components/PriceChart";
-import { DEFAULT_TOGGLES, TOOL_HINT, type ChartType, type IndicatorToggles, type SeriesMode, type Tool } from "@/components/uiTypes";
+import { DEFAULT_TOGGLES, type ChartType, type IndicatorToggles, type SeriesMode } from "@/components/uiTypes";
 import { NotesChip, NotesPanel, useChartNotices } from "@/components/NoticeStack";
 import { Watchlist, type CustomSymbol } from "@/components/Watchlist";
 import { buildNotices } from "@/lib/notices";
@@ -39,7 +39,6 @@ export function ChartWorkspace() {
   const [snap, setSnap] = useState<PaneSnapshot | null>(null);
   const paneRefs = useRef<(PaneHandle | null)[]>([]);
   const activeRef = useRef(0);
-  const [tool, setTool] = useState<Tool>("cursor");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [custom, setCustom] = useState<CustomSymbol[]>([]);
   const [spreads, setSpreads] = useState<{ id: string; name: string; formula: string }[]>([]);
@@ -51,7 +50,6 @@ export function ChartWorkspace() {
   const [timeSync, setTimeSync] = useState<{ time: number | null; source: number } | null>(null);
   const [menu, setMenu] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
-  const [armClear, setArmClear] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const listed = useMemo(() => (hydrated ? presentMarkets() : []), [hydrated]);
   const layoutShown: LayoutCount = narrow ? 1 : desk.layout;
@@ -255,10 +253,7 @@ export function ChartWorkspace() {
     function onKey(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-      if (e.key === "Escape") {
-        setTool("cursor");
-        setStatus(null);
-      }
+      if (e.key === "Escape") setStatus(null);
       if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
         e.preventDefault();
         changeDrawings(drawings.filter((d) => d.id !== selectedId));
@@ -474,11 +469,6 @@ export function ChartWorkspace() {
               </div>
             )}
           </div>
-          <div className="seg tools">
-            {(["cursor", "hline", "trend", "fib", "pitchfork", "avwap", "erase"] as Tool[]).map((t) => (
-              <button key={t} className={tool === t ? "on" : ""} type="button" title={TOOL_HINT[t]} onClick={() => { setTool(t); setView("chart"); setStatus(TOOL_HINT[t]); }}>{toolLabel(t)}</button>
-            ))}
-          </div>
           <button type="button" onClick={() => {
             if (!payload) return;
             const dir = trade?.direction ?? "context";
@@ -497,11 +487,6 @@ export function ChartWorkspace() {
             if (!trade) changeDrawings([...drawings, { id: newId(), type: "trade", direction: "context", entryLow: null, entryHigh: null, stop: null, t1: null, t2: null }]);
             setView("chart");
           }}>Trade</button>
-          <button type="button" className={armClear ? "danger" : ""} onClick={() => {
-            if (!armClear) { setArmClear(true); return; }
-            changeDrawings([]);
-            setArmClear(false);
-          }}>{armClear ? "Confirm clear" : "Clear"}</button>
           <label className="compare">
             Compare
             <select value="" onChange={(e) => {
@@ -601,9 +586,9 @@ export function ChartWorkspace() {
                     key={index}
                     ref={(handle) => { paneRefs.current[index] = handle; }}
                     settings={desk.panes[index]}
+                    paneId={String(index)}
                     solo={layoutShown === 1}
                     active={index === desk.active}
-                    tool={tool}
                     compare={compare}
                     listed={listed}
                     quotes={quotes}
@@ -780,22 +765,13 @@ function Num({ label, value, onChange }: { label: string; value: number | null; 
 
 function drawingLabel(d: Drawing): string {
   if (d.type === "hline") return `Level ${d.price}`;
-  if (d.type === "trend") return "Trendline";
+  if (d.type === "trend") return d.extend ? "Trendline, extended" : "Trendline";
+  if (d.type === "channel") return "Channel";
   if (d.type === "fib") return "Fibonacci";
   if (d.type === "pitchfork") return "Pitchfork";
   if (d.type === "avwap") return `VWAP ${d.slot}`;
   if (d.type === "trade") return d.direction === "context" ? "Context levels" : `${d.direction} idea`;
   return "Drawing";
-}
-
-function toolLabel(t: Tool): string {
-  if (t === "cursor") return "Pointer";
-  if (t === "hline") return "H-line";
-  if (t === "trend") return "Trend";
-  if (t === "fib") return "Fib";
-  if (t === "pitchfork") return "Fork";
-  if (t === "avwap") return "VWAP";
-  return "Erase";
 }
 
 function fmt(n: number | null | undefined, decimals: number): string {

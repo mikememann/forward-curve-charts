@@ -1,9 +1,9 @@
 "use client";
 
-import { hitTest, renderScene, type AvwapPath, type CloudSeg, type DrawScene } from "@/components/drawLayer";
+import { hitHandle, hitTest, renderScene, type AvwapPath, type CloudSeg, type DrawScene } from "@/components/drawLayer";
 import type { ChartType, IndicatorToggles, Tool } from "@/components/uiTypes";
 import { anchoredVwap, findDivergences } from "@/lib/indicators";
-import { indexForTime, newId, timeForIndex, type Drawing, type Point } from "@/lib/drawings";
+import { channelOffset, indexForTime, magnetToBar, moveDrawing, newId, timeForIndex, type Drawing, type Point } from "@/lib/drawings";
 import { closeOnlyRuns, isFlatBar } from "@/lib/closeBars";
 import { logicalWindow, rangeStart, type RangePreset } from "@/lib/range";
 import type { Divergence, EnrichedBar, OhlcResponse } from "@/lib/types";
@@ -25,7 +25,7 @@ import {
   type SeriesType,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 const UP = "#26a69a";
 const DN = "#ef5350";
@@ -47,6 +47,12 @@ interface Props {
   show: IndicatorToggles;
   drawings: Drawing[];
   tool: Tool;
+  /** Snap a new point to that bar's open, high, low or close. */
+  magnet?: boolean;
+  /** Colour applied to the next drawing. */
+  ink?: string;
+  /** Trend and channel continue past the later point. */
+  extend?: boolean;
   compare: CompareSeries[];
   selectedId: string | null;
   onDrawingsChange: (next: Drawing[]) => void;
@@ -75,6 +81,9 @@ export function PriceChart(props: Props) {
   propsRef.current = props;
   const draftRef = useRef<Point[]>([]);
   const cursorRef = useRef<Point | null>(null);
+  const liveRef = useRef<Drawing | null>(null);
+  const suppressClick = useRef(false);
+  const pressRef = useRef<{ x: number; y: number; pointerId: number; drag: { id: string; handle: string } | null } | null>(null);
   const keyRef = useRef<string | null>(null);
   const echoRef = useRef(false);
   const [chartReady, setChartReady] = useState(0);
@@ -409,12 +418,14 @@ export function PriceChart(props: Props) {
     if (!canvas || !series || !wrap) return;
     const plotW = chart.timeScale().width();
     const box = pricePaneBox(wrap, plotW);
+    const gutter = Math.max(0, wrap.clientWidth - box.left - box.width);
+    const full = box.width + gutter;
     canvas.style.left = `${box.left}px`;
     canvas.style.top = `${box.top}px`;
-    canvas.style.width = `${box.width}px`;
+    canvas.style.width = `${full}px`;
     canvas.style.height = `${box.height}px`;
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.round(box.width * dpr));
+    canvas.width = Math.max(1, Math.round(full * dpr));
     canvas.height = Math.max(1, Math.round(box.height * dpr));
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -423,7 +434,9 @@ export function PriceChart(props: Props) {
     const bars = barsRef.current;
     const times = bars.map((b) => b.time);
     const p = propsRef.current;
-    const scene = buildScene(chart, series, times, box.width, box.height, p, draftRef.current, cursorRef.current);
+    const live = liveRef.current;
+    const shown = live ? { ...p, drawings: p.drawings.map((d) => (d.id === live.id ? live : d)) } : p;
+    const scene = buildScene(chart, series, times, box.width, full, box.height, shown, draftRef.current, cursorRef.current);
     renderScene(ctx, scene);
   }
 
@@ -507,27 +520,166 @@ export function PriceChart(props: Props) {
     const bars = barsRef.current;
     const p = propsRef.current;
     if (!chart || !series || (param.paneIndex != null && param.paneIndex !== 0)) return;
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    if (p.tool !== "cursor" && p.tool !== "erase") return;
     const point = eventPoint(param, chart, series, bars);
     if (!point || !param.point) return;
     const times = bars.map((b) => b.time);
     const box = pricePaneBox(wrapRef.current!, chart.timeScale().width());
-    const scene = buildScene(chart, series, times, box.width, box.height, p, draftRef.current, point);
+    const scene = buildScene(chart, series, times, box.width, box.width, box.height, p, draftRef.current, point);
 
     if (p.tool === "cursor" || p.tool === "erase") {
       const id = hitTest(scene, param.point.x, param.point.y);
       if (p.tool === "erase") {
         if (id) p.onDrawingsChange(p.drawings.filter((d) => d.id !== id));
       } else p.onSelect(id);
+    }
+  }
+
+  function plotBox(): { left: number; top: number; width: number; height: number } | null {
+    const wrap = wrapRef.current;
+    const chart = chartRef.current;
+    if (!wrap || !chart) return null;
+    return pricePaneBox(wrap, chart.timeScale().width());
+  }
+
+  function localPoint(e: { clientX: number; clientY: number }): { x: number; y: number } | null {
+    const wrap = wrapRef.current;
+    const box = plotBox();
+    if (!wrap || !box) return null;
+    const rect = wrap.getBoundingClientRect();
+    const x = e.clientX - rect.left - box.left;
+    const y = e.clientY - rect.top - box.top;
+    if (x < 0 || y < 0 || x > box.width || y > box.height) return null;
+    return { x, y };
+  }
+
+  function pointerToPrice(x: number, y: number): Point | null {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    const bars = barsRef.current;
+    if (!chart || !series || !bars.length) return null;
+    const price = series.coordinateToPrice(y);
+    if (price == null || !Number.isFinite(price)) return null;
+    const logical = chart.timeScale().coordinateToLogical(x);
+    if (logical == null) return null;
+    const time = snappedTime(bars, timeForIndex(bars.map((b) => b.time), logical as number));
+    if (!propsRef.current.magnet) return { time, price };
+    const bar = nearestBar(bars, time);
+    if (!bar) return { time, price };
+    return { time: bar.time, price: magnetToBar(price, bar) };
+  }
+
+  function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    const loc = localPoint(e);
+    if (!loc) return;
+    const p = propsRef.current;
+    const point = pointerToPrice(loc.x, loc.y);
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    if (!chart || !series) return;
+    const times = barsRef.current.map((b) => b.time);
+    const box = plotBox();
+    if (!box) return;
+    const scene = buildScene(chart, series, times, box.width, box.width, box.height, p, draftRef.current, point);
+    const slop = window.matchMedia?.("(pointer: coarse)").matches ? 18 : 12;
+    if (p.tool === "cursor" || p.tool === "erase") {
+      const handle = p.tool === "cursor" ? hitHandle(scene, loc.x, loc.y, slop) : null;
+      if (handle) {
+        e.preventDefault();
+        e.stopPropagation();
+        suppressClick.current = true;
+        pressRef.current = { x: loc.x, y: loc.y, pointerId: e.pointerId, drag: handle };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        p.onSelect(handle.id);
+        return;
+      }
+      const id = hitTest(scene, loc.x, loc.y);
+      if (p.tool === "erase") {
+        if (!id) return;
+        e.preventDefault();
+        e.stopPropagation();
+        p.onDrawingsChange(p.drawings.filter((d) => d.id !== id));
+        return;
+      }
+      if (!id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      suppressClick.current = true;
+      p.onSelect(id);
+      if (p.drawings.some((d) => d.id === id && d.type === "hline")) {
+        pressRef.current = { x: loc.x, y: loc.y, pointerId: e.pointerId, drag: { id, handle: "price" } };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
       return;
     }
+    if (!point) return;
+    e.preventDefault();
+    e.stopPropagation();
+    suppressClick.current = true;
+    pressRef.current = { x: loc.x, y: loc.y, pointerId: e.pointerId, drag: null };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    cursorRef.current = point;
+  }
+
+  function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const loc = localPoint(e);
+    const chart = chartRef.current;
+    if (!loc || !chart) return;
+    const point = pointerToPrice(loc.x, loc.y);
+    cursorRef.current = point;
+    const press = pressRef.current;
+    if (press?.drag && point) {
+      e.preventDefault();
+      e.stopPropagation();
+      const p = propsRef.current;
+      const current = liveRef.current ?? p.drawings.find((d) => d.id === press.drag!.id);
+      if (!current) return;
+      liveRef.current = moveDrawing(current, press.drag.handle, point, barsRef.current.map((b) => b.time));
+      paint(chart);
+      return;
+    }
+    if (propsRef.current.tool !== "cursor" && propsRef.current.tool !== "erase") paint(chart);
+  }
+
+  function onPointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    const press = pressRef.current;
+    pressRef.current = null;
+    const chart = chartRef.current;
+    if (press?.drag) {
+      const live = liveRef.current;
+      liveRef.current = null;
+      if (live) {
+        const p = propsRef.current;
+        p.onDrawingsChange(p.drawings.map((d) => (d.id === live.id ? live : d)));
+      }
+      if (chart) paint(chart);
+      return;
+    }
+    if (!press || propsRef.current.tool === "cursor" || propsRef.current.tool === "erase") return;
+    const loc = localPoint(e);
+    const point = loc ? pointerToPrice(loc.x, loc.y) : cursorRef.current;
+    if (!point) return;
+    placePoint(point);
+    if (chart) paint(chart);
+  }
+
+  function placePoint(point: Point) {
+    const p = propsRef.current;
+    const colored = <T extends Drawing>(d: T): T => (p.ink ? { ...d, color: p.ink } : d);
     if (p.tool === "hline") {
-      p.onDrawingsChange([...p.drawings, { id: newId(), type: "hline", price: point.price }]);
+      const id = newId();
+      p.onDrawingsChange([...p.drawings, colored({ id, type: "hline", price: point.price })]);
+      p.onSelect(id);
       p.onStatus(null);
       return;
     }
     if (p.tool === "avwap") {
-      const vol = bars.some((b) => b.volume > 0);
-      if (!vol) {
+      const bars = barsRef.current;
+      if (!bars.some((b) => b.volume > 0)) {
         p.onStatus("No volume on this symbol, so anchored VWAP cannot be computed.");
         return;
       }
@@ -535,31 +687,47 @@ export function PriceChart(props: Props) {
       const slot: 1 | 2 = existing.some((d) => d.type === "avwap" && d.slot === 1) && !existing.some((d) => d.type === "avwap" && d.slot === 2) ? 2 : 1;
       const rest = p.drawings.filter((d) => !(d.type === "avwap" && d.slot === slot));
       p.onDrawingsChange([...rest, { id: newId(), type: "avwap", time: snappedTime(bars, point.time), slot }]);
-      p.onStatus(slot === 1 ? "VWAP anchor 1 set. Click another bar for a second anchor." : "Second VWAP anchor set.");
+      p.onStatus(slot === 1 ? "VWAP anchor 1 set. Tap another bar for a second anchor." : "Second VWAP anchor set.");
+      return;
+    }
+    if (p.tool === "channel" && draftRef.current.length === 2) {
+      const [a, b] = draftRef.current;
+      const offset = channelOffset(a, b, point, barsRef.current.map((bar) => bar.time));
+      draftRef.current = [];
+      cursorRef.current = null;
+      const id = newId();
+      p.onDrawingsChange([...p.drawings, colored({ id, type: "channel", a, b, offset, extend: p.extend })]);
+      p.onSelect(id);
+      p.onStatus(null);
       return;
     }
     const need = p.tool === "pitchfork" ? 3 : 2;
     const next = [...draftRef.current, point];
-    if (next.length < need) {
+    if (next.length < need || (p.tool === "channel" && next.length === 2)) {
       draftRef.current = next;
-      p.onStatus(p.tool === "pitchfork" ? `Pivot ${next.length} of 3 set.` : "First point set. Click the second.");
-      paint(chart);
+      p.onStatus(p.tool === "pitchfork" ? `Pivot ${next.length} of 3 set.` : p.tool === "channel" && next.length === 2 ? "Drag to set the channel width." : "First point set. Tap the second.");
       return;
     }
     draftRef.current = [];
-    if (p.tool === "trend") {
-      p.onDrawingsChange([...p.drawings, { id: newId(), type: "trend", a: next[0], b: next[1] }]);
-    } else if (p.tool === "fib") {
-      p.onDrawingsChange([...p.drawings, { id: newId(), type: "fib", a: next[0], b: next[1] }]);
-    } else if (p.tool === "pitchfork") {
-      p.onDrawingsChange([...p.drawings, { id: newId(), type: "pitchfork", a: next[0], b: next[1], c: next[2] }]);
-    }
+    cursorRef.current = null;
+    const id = newId();
+    if (p.tool === "trend") p.onDrawingsChange([...p.drawings, colored({ id, type: "trend", a: next[0], b: next[1], extend: p.extend })]);
+    else if (p.tool === "fib") p.onDrawingsChange([...p.drawings, colored({ id, type: "fib", a: next[0], b: next[1] })]);
+    else if (p.tool === "pitchfork" && next[2]) p.onDrawingsChange([...p.drawings, colored({ id, type: "pitchfork", a: next[0], b: next[1], c: next[2] })]);
+    else return;
+    p.onSelect(id);
     p.onStatus(null);
-    paint(chart);
   }
 
   return (
-    <div className="chart-wrap" ref={wrapRef}>
+    <div
+      className={`chart-wrap${props.tool === "cursor" || props.tool === "erase" ? "" : " drawing"}`}
+      ref={wrapRef}
+      onPointerDownCapture={onPointerDown}
+      onPointerMoveCapture={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
       <canvas ref={canvasRef} className="draw-layer" />
     </div>
   );
@@ -569,7 +737,8 @@ function buildScene(
   chart: IChartApi,
   series: ISeriesApi<SeriesType>,
   times: number[],
-  width: number,
+  plotWidth: number,
+  fullWidth: number,
   height: number,
   p: Props,
   draft: Point[],
@@ -616,8 +785,10 @@ function buildScene(
     }
   }
   return {
-    width,
+    width: fullWidth,
     height,
+    plotWidth,
+    hitSlop: typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches ? 16 : 8,
     times,
     xOfTime,
     yOfPrice,
@@ -644,6 +815,20 @@ function eventPoint(param: MouseEventParams, chart: IChartApi, series: ISeriesAp
   const times = bars.map((b) => b.time);
   const time = timeForIndex(times, logical as number);
   return { time: snappedTime(bars, time), price };
+}
+
+function nearestBar(bars: EnrichedBar[], time: number): EnrichedBar | null {
+  if (!bars.length) return null;
+  let best = bars[0];
+  let dist = Math.abs(best.time - time);
+  for (const bar of bars) {
+    const next = Math.abs(bar.time - time);
+    if (next < dist) {
+      dist = next;
+      best = bar;
+    }
+  }
+  return best;
 }
 
 function snappedTime(bars: EnrichedBar[], time: number): number {

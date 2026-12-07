@@ -159,7 +159,38 @@ button.on, .toggle.on { background: #2a3348; color: white; border-color: #3d4b68
 .pane-curve { flex: 1; min-height: 0; overflow: auto; }
 .pane-error { margin: 8px; }
 .chart-wrap { position: relative; flex: 1; min-width: 0; }
-.draw-layer { position: absolute; pointer-events: none; }
+.draw-layer { position: absolute; pointer-events: none; z-index: 2; }
+.chart-wrap.drawing { touch-action: none; }
+.chart-wrap.drawing .draw-layer { pointer-events: auto; }
+.draw-toolbar {
+  position: absolute;
+  z-index: 6;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  padding: 4px;
+  background: rgba(16, 20, 28, 0.94);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.draw-toolbar button, .draw-toolbar .ink {
+  border: 1px solid var(--line);
+  background: #161b26;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1;
+  min-height: 32px;
+  padding: 0 8px;
+}
+.draw-toolbar button.on { border-color: #80deea; color: #80deea; }
+.draw-toolbar button.danger { border-color: #ef5350; color: #ef5350; }
+.draw-toolbar button:disabled { opacity: 0.4; }
+.draw-toolbar .ink { display: flex; align-items: center; padding: 2px 4px; }
+.draw-toolbar input[type="color"] { width: 28px; height: 24px; padding: 0; border: 0; background: transparent; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .chart-skeleton, .loading-bar { position: absolute; left: 0; right: 0; }
 .chart-skeleton { inset: 0; display: grid; place-items: center; color: var(--muted); }
 .loading-bar { top: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--amber), transparent); animation: slide 1s linear infinite; }

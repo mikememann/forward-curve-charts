@@ -3,14 +3,14 @@
 import { unavailableSeries } from "@/config/lseg";
 import { CurveView } from "@/components/CurveView";
 import type { CompareSeries } from "@/components/PriceChart";
-import type { Tool } from "@/components/uiTypes";
+import { TOOL_HINT, type Tool } from "@/components/uiTypes";
 import dynamic from "next/dynamic";
 
 const PriceChart = dynamic(() => import("@/components/PriceChart").then((m) => m.PriceChart), { ssr: false });
 import { HISTORY_BARS_1D, HISTORY_BARS_1W } from "@/lib/history";
 import type { PaneSettings } from "@/lib/layout";
 import { fetchCurve, fetchOhlc } from "@/lib/clientCache";
-import type { Drawing } from "@/lib/drawings";
+import { drawingStorageKey, sanitizeDrawings, type Drawing } from "@/lib/drawings";
 import { formatAge, formatLondon } from "@/lib/time";
 import { formatPrice } from "@/lib/format";
 import type { MarketView } from "@/lib/marketModel";
@@ -34,8 +34,9 @@ export interface PaneHandle {
 
 interface Props {
   settings: PaneSettings;
+  /** Stable pane slot. Drawings for the same series stay separate in each slot. */
+  paneId: string;
   active: boolean;
-  tool: Tool;
   compare: CompareSeries[];
   listed: MarketView[];
   quotes: Record<string, Quote>;
@@ -62,6 +63,11 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
   const [loading, setLoading] = useState(false);
   const [hover, setHover] = useState<EnrichedBar | null>(null);
   const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [tool, setTool] = useState<Tool>("cursor");
+  const [magnet, setMagnet] = useState(false);
+  const [extendRight, setExtendRight] = useState(false);
+  const [ink, setInk] = useState("#80deea");
+  const [armClear, setArmClear] = useState(false);
   const [curve, setCurve] = useState<CurveResponse | null>(null);
   const [curveError, setCurveError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -77,25 +83,41 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
       ? viewModel.continuous
       : viewModel.contractTicker ?? viewModel.ticker
     : "";
+  const seriesKey = spread ? `formula:${spread.formula}` : ticker ? `${settings.marketId}~${ticker}` : "";
 
   useEffect(() => {
-    if (!ticker) {
+    if (!seriesKey) {
       setDrawings([]);
       return;
     }
     props.onSelect(null);
     try {
-      const raw = localStorage.getItem(`mm-charts:drawings:v1:${ticker}`);
-      setDrawings(raw ? (JSON.parse(raw) as Drawing[]) : []);
+      const key = drawingStorageKey(props.paneId, seriesKey);
+      let raw = localStorage.getItem(key);
+      if (!raw && props.paneId === "0" && ticker) raw = localStorage.getItem(`mm-charts:drawings:v1:${ticker}`);
+      const parsed = sanitizeDrawings(raw ? JSON.parse(raw) : []);
+      setDrawings(parsed);
+      if (raw && !localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(parsed));
     } catch {
       setDrawings([]);
     }
-  }, [ticker]);
+  }, [seriesKey, props.paneId]);
 
   function commitDrawings(next: Drawing[]) {
     setDrawings(next);
-    if (ticker) localStorage.setItem(`mm-charts:drawings:v1:${ticker}`, JSON.stringify(next));
+    if (seriesKey) localStorage.setItem(drawingStorageKey(props.paneId, seriesKey), JSON.stringify(next));
   }
+
+  useEffect(() => {
+    if (!props.active) return;
+    function onKey(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (e.key === "Escape") setTool("cursor");
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [props.active]);
 
   useImperativeHandle(ref, () => ({
     setDrawings: commitDrawings,
@@ -228,13 +250,62 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
           </div>
         )}
         {!unavailable && settings.view === "chart" && !error && payload && (
+          <DrawToolbar
+            tool={tool}
+            magnet={magnet}
+            extendRight={extendRight}
+            ink={ink}
+            armed={armClear}
+            selected={drawings.find((d) => d.id === props.selectedId) ?? null}
+            onTool={(next) => {
+              setTool(next);
+              setArmClear(false);
+              props.onActivate();
+              props.onStatus(TOOL_HINT[next]);
+            }}
+            onMagnet={() => setMagnet((v) => !v)}
+            onInk={(color) => {
+              setInk(color);
+              const selected = drawings.find((d) => d.id === props.selectedId);
+              if (!selected || selected.type === "avwap" || selected.type === "trade") return;
+              commitDrawings(drawings.map((d) => (d.id === selected.id ? { ...d, color } : d)));
+            }}
+            onExtend={() => {
+              const next = !extendRight;
+              setExtendRight(next);
+              commitDrawings(drawings.map((d) => {
+                if (d.id !== props.selectedId || (d.type !== "trend" && d.type !== "channel")) return d;
+                return { ...d, extend: next };
+              }));
+            }}
+            onDelete={() => {
+              if (!props.selectedId) return;
+              commitDrawings(drawings.filter((d) => d.id !== props.selectedId));
+              props.onSelect(null);
+            }}
+            onClear={() => {
+              if (!armClear) {
+                setArmClear(true);
+                return;
+              }
+              commitDrawings([]);
+              props.onSelect(null);
+              setArmClear(false);
+              setTool("cursor");
+            }}
+          />
+        )}
+        {!unavailable && settings.view === "chart" && !error && payload && (
           <PriceChart
             payload={payload}
             chartType={settings.chartType}
             logScale={settings.logScale}
             show={settings.show}
             drawings={drawings}
-            tool={props.active ? props.tool : "cursor"}
+            tool={tool}
+            magnet={magnet}
+            extend={extendRight}
+            ink={ink}
             compare={props.active ? props.compare : []}
             selectedId={props.selectedId}
             onDrawingsChange={commitDrawings}
@@ -255,6 +326,50 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
         {loading && <div className="loading-bar" />}
       </div>
     </section>
+  );
+}
+
+function DrawToolbar(props: {
+  tool: Tool;
+  magnet: boolean;
+  extendRight: boolean;
+  ink: string;
+  armed: boolean;
+  selected: Drawing | null;
+  onTool: (tool: Tool) => void;
+  onMagnet: () => void;
+  onInk: (color: string) => void;
+  onExtend: () => void;
+  onDelete: () => void;
+  onClear: () => void;
+}) {
+  const showExtend = props.tool === "trend" || props.tool === "channel" || props.selected?.type === "trend" || props.selected?.type === "channel";
+  const tools: { id: Tool; label: string }[] = [
+    { id: "cursor", label: "Pointer" },
+    { id: "hline", label: "H-line" },
+    { id: "trend", label: "Trend" },
+    { id: "channel", label: "Channel" },
+    { id: "fib", label: "Fib" },
+    { id: "pitchfork", label: "Fork" },
+  ];
+  return (
+    <div className="draw-toolbar" role="toolbar" aria-label="Drawing tools" onPointerDown={(e) => e.stopPropagation()}>
+      {tools.map((item) => (
+        <button key={item.id} type="button" className={props.tool === item.id ? "on" : ""} title={TOOL_HINT[item.id]} onClick={() => props.onTool(item.id)}>
+          {item.label}
+        </button>
+      ))}
+      <button type="button" className={props.magnet ? "on" : ""} title="Snap points to the bar's open, high, low or close" onClick={props.onMagnet}>Magnet</button>
+      {showExtend && (
+        <button type="button" className={props.extendRight ? "on" : ""} title="Continue the line to the right" onClick={props.onExtend}>Extend</button>
+      )}
+      <label className="ink" title="Colour of the selected drawing, and of the next one">
+        <span className="sr">Colour</span>
+        <input type="color" value={props.ink} aria-label="Drawing colour" onChange={(e) => props.onInk(e.target.value)} />
+      </label>
+      <button type="button" title="Delete the selected drawing" onClick={props.onDelete} disabled={!props.selected}>Bin</button>
+      <button type="button" className={props.armed ? "danger" : ""} title="Remove every drawing on this chart" onClick={props.onClear}>{props.armed ? "Clear?" : "Clear"}</button>
+    </div>
   );
 }
 
