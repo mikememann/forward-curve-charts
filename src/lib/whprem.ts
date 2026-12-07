@@ -7,7 +7,8 @@ export const WHPREM_NOTE =
   "White premium in USD per tonne: London No.5 (ICE, USD/t) minus NY No.11 (Yahoo, US cents per lb × 22.0462). " +
   "Pairing is No.5 Mar with No.11 Mar, May with May, Aug with Jul, Oct with Oct, and Dec with Oct (No.11 has no December). " +
   "The pair rolls on the earlier expiry: No.11 on the 15th of the month before delivery, No.5 on the 15th of the delivery month. " +
-  "No back-adjustment. Closes only, drawn as a line. No.5 history starts in December 2024, so the spread starts there.";
+  "No back-adjustment. Closes only, drawn as a line. No.5 history starts in December 2024, so the spread starts there. " +
+  "Yahoo no longer lists the expired No.11 months, so those days use the current paired contract, which still has a daily file through the No.5 history.";
 
 const WHITES = [
   { code: "H", month: 3 },

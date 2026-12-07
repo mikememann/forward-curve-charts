@@ -43,8 +43,13 @@ async function buildWhitePremium(): Promise<Bar[]> {
       raws.set(ticker, []);
     }
   }
+  const fallback = [...legs].reverse().find((leg) => (raws.get(leg.rawTicker) ?? []).length)?.rawTicker;
   const bars: Bar[] = [];
-  for (const leg of legs) bars.push(...whitePremium(white.bars, raws.get(leg.rawTicker) ?? [], leg.from, leg.to));
+  for (const leg of legs) {
+    const own = raws.get(leg.rawTicker) ?? [];
+    const used = own.length ? own : fallback ? raws.get(fallback) ?? [] : [];
+    bars.push(...whitePremium(white.bars, used, leg.from, leg.to));
+  }
   bars.sort((a, b) => a.time - b.time);
   if (!bars.length) throw new Error("No.5 and No.11 do not overlap, so the premium is empty.");
   return bars;
