@@ -102,7 +102,7 @@ export async function loadEuronextContracts(symbol: EnxSymbol): Promise<EnxContr
 
 export async function loadEuronextHistory(symbol: EnxSymbol, md: string): Promise<Bar[]> {
   const key = `enx:${symbol}:${md}`;
-  const cached = await readStoredBars(key);
+  const cached = priced(await readStoredBars(key));
   const fresh = cached.length > 0 && Date.now() / 1000 - cached[cached.length - 1].time < 3 * 86_400;
   if (fresh) return cached;
   const url = `https://live.euronext.com/en/ajax/settlements/getHistoricalPricePopup/${symbol}-DPAR?fOrO=F&md=${md}&cOrP=&sp=&startdate=2010-01-01&enddate=${new Date().toISOString().slice(0, 10)}&adjusted=N&nbSession=6000`;
@@ -119,6 +119,7 @@ export async function loadEuronextHistory(symbol: EnxSymbol, md: string): Promis
     const low = num(cells[3]);
     const close = num(cells[4]);
     if (time == null || close == null || open == null || high == null || low == null) continue;
+    if (open <= 0 || high <= 0 || low <= 0 || close <= 0) continue;
     bars.push({ time, open, high, low, close, volume: num(cells[5]) ?? 0 });
   }
   bars.sort((a, b) => a.time - b.time);
@@ -134,7 +135,7 @@ export async function warmEuronext(symbol: EnxSymbol): Promise<{ pending: string
   const listed = await loadEuronextContracts(symbol);
   const nearest = listed.slice(0, 4);
   const wanted = listed.slice(0, 12);
-  const markerKey = `enx:${symbol}:readies`;
+  const markerKey = `enx:${symbol}:readies:v2`;
   const have = parseReadyMarker(await readStoredRaw(markerKey));
   const save = () => writeStoredRaw(markerKey, [...have].map(([md, last]) => `${md}@${last}`).join(","));
   for (const contract of wanted) {
@@ -254,6 +255,11 @@ function parseDmy(value: string): number | null {
   if (!m) return null;
   const t = Date.parse(`${m[3]}-${m[2]}-${m[1]}T12:00:00Z`);
   return Number.isFinite(t) ? t / 1000 : null;
+}
+
+/** A zero settlement is an unpublished session, not a price. */
+function priced(bars: Bar[]): Bar[] {
+  return bars.filter((bar) => bar.open > 0 && bar.high > 0 && bar.low > 0 && bar.close > 0);
 }
 
 function parseMd(md: string): number {
