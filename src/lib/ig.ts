@@ -209,6 +209,28 @@ export async function fetchIgDailyPage(epic: string, opts: { from?: string | nul
   return { bars, allowance: pageAllowance };
 }
 
+/** One navigation node. Names and epics only. */
+export async function browseIgNavigation(nodeId: string | null): Promise<{
+  nodes: { id: string; name: string }[];
+  markets: { epic: string; name: string; expiry: string | null }[];
+}> {
+  const path = nodeId ? `/marketnavigation/${encodeURIComponent(nodeId)}` : "/marketnavigation";
+  const res = await authed(path, "1");
+  if (!res.ok) return { nodes: [], markets: [] };
+  const body = (await res.json()) as {
+    nodes?: { id?: string; name?: string }[];
+    markets?: { epic?: string; instrumentName?: string; expiry?: string | null }[];
+  };
+  return {
+    nodes: (body.nodes ?? []).filter((row) => row.id).map((row) => ({ id: String(row.id), name: row.name || "" })),
+    markets: (body.markets ?? []).filter((row) => row.epic).map((row) => ({
+      epic: row.epic as string,
+      name: row.instrumentName || "",
+      expiry: row.expiry ?? null,
+    })),
+  };
+}
+
 /** Market search. Used to find the current Month slot when the watchlist does not list that family. */
 export async function searchIgMarkets(term: string): Promise<{ epic: string; name: string; expiry: string | null }[]> {
   const res = await authed(`/markets?searchTerm=${encodeURIComponent(term)}`, "1");
