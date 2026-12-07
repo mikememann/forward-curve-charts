@@ -1,9 +1,11 @@
 import { allowKvWrites, onCloudflare } from "@/lib/barStore";
 import { cronShouldRun } from "@/lib/cachePolicy";
+import { PALM_IG_EPIC } from "@/config/approvedIg";
 import { browseIgNavigation, lookupIgMarket, probeIgDaily, searchIgMarkets } from "@/lib/ig";
 import { json } from "@/lib/http";
 import { rebuildOhlcIndex, writeChartReady } from "@/lib/ohlcDb";
 import { runOhlcUpdate } from "@/lib/ohlcJob";
+import { palmScheduledHour } from "@/lib/palmSnapshot";
 import { kvWritesPaused } from "@/lib/ohlcStore";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 
@@ -13,6 +15,7 @@ export const maxDuration = 20;
 /**
  * One series per run, at minute 15. Copies a prebuilt file once, then fetches
  * only the days after the last stored bar. A shorter source cannot shrink the file.
+ * 16:15 UTC is 00:15 in Kuala Lumpur, after the Bursa close, so that hour saves the palm snapshot.
  */
 export async function GET(req: Request) {
   await hydrateCloudflareSecrets();
@@ -67,6 +70,12 @@ export async function GET(req: Request) {
   }
   if (kvWritesPaused()) return json({ ok: true, skipped: "kv-write-pause", until: "2026-12-05T00:00:00Z" });
   const id = url.searchParams.get("id");
-  const result = await runOhlcUpdate(id ? { marketId: id, mode: url.searchParams.get("mode"), ticker: url.searchParams.get("ticker") } : undefined);
+  const dry = url.searchParams.get("dry") === "1";
+  const palmHour = !id && palmScheduledHour(new Date());
+  const result = await runOhlcUpdate(
+    id || palmHour
+      ? { marketId: palmHour ? "palm-bursa" : id!, mode: url.searchParams.get("mode"), ticker: palmHour ? PALM_IG_EPIC : url.searchParams.get("ticker"), dry }
+      : undefined,
+  );
   return json(result, result.ok ? 200 : 500);
 }

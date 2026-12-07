@@ -3,6 +3,7 @@ import { listStoredKeys, readStoredJson, readStoredRaw, writeStoredJson, writeSt
 import { chartReadyJson, readyKey, sma200 } from "@/lib/chartReady";
 import { loadEuronextContracts, type EnxSymbol } from "@/lib/euronext";
 import { CLOSE_ONLY_NOTE } from "@/lib/history";
+import { historyStarts } from "@/lib/palmSnapshot";
 import { delayNoteFor, findMarket } from "@/lib/marketModel";
 import {
   compactBars,
@@ -201,7 +202,8 @@ export async function writeChartReady(marketId: string, ticker: string, rows?: n
   const first = compact[0][0];
   const years = first ? (Date.now() / 1000 - first) / (365.25 * 86400) : 0;
   const warnings: string[] = [];
-  if (years < 9 && first) {
+  if (marketId === "palm-bursa" && first) warnings.push(historyStarts(first));
+  else if (years < 9 && first) {
     warnings.push(`This daily history starts ${new Date(first * 1000).toISOString().slice(0, 10)} (${years.toFixed(1)} years). A full file is about 10 years where the source has it.`);
   }
   const closeOnly = compact.every((row) => row[1] === row[2] && row[2] === row[3] && row[3] === row[4]);

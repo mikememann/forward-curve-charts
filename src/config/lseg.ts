@@ -99,7 +99,7 @@ export const lsegMarkets: Market[] = [
     nativeFrequency: "1d",
     licence: "IG: free to view for personal analysis, not for redistribution",
     attribution: "IG Markets",
-    infoNote: "Bursa Malaysia crude palm oil (FCPO) from IG, epic CC.D.FCPO.USS.IP, Malaysian ringgit per tonne. Daily bars are IG's own OHLC. This is not the CME CPO=F series, which stays in USD per tonne and is not mixed with these prices.",
+    infoNote: "Bursa Malaysia crude palm oil (FCPO), Malaysian ringgit per tonne. Each daily bar is IG's live market snapshot after the Bursa close. Earlier days can be imported as date, open, high, low, close. This is not the CME CPO=F series, which stays in USD per tonne.",
   },
   {
     id: "rapeseed-oil",

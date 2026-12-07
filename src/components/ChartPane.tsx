@@ -221,9 +221,9 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
         )}
         {!unavailable && settings.view === "chart" && error && (
           <div className="error-state pane-error">
-            <h2>Couldn't load {name}</h2>
-            <p>{error}</p>
-            <p>No price has been substituted.</p>
+            <h2>{error.startsWith("History starts") ? error : `Couldn't load ${name}`}</h2>
+            {!error.startsWith("History starts") && <p>{error}</p>}
+            <p>{error.startsWith("History starts") ? "The daily bar is saved after the Bursa close." : "No price has been substituted."}</p>
             <button type="button" onClick={() => setRetry((n) => n + 1)}>Retry</button>
           </div>
         )}
