@@ -2,7 +2,23 @@ import nextWorker from "../.open-next/worker.js";
 
 const next = nextWorker.default ?? nextWorker;
 /** Bump when the shell HTML changes so a deploy does not keep serving the previous page. */
-const SHELL_VERSION = "2026-12-08-shell";
+const SHELL_VERSION = "2026-12-08-alerts";
+const hits = new Map();
+
+function tooFast(request) {
+  if (request.headers.get("x-cf-cron") === "1" || request.headers.get("x-ingest-key")) return false;
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith("/api/")) return false;
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const now = Date.now();
+  const row = hits.get(ip);
+  if (!row || now - row.start > 60_000) {
+    hits.set(ip, { start: now, n: 1 });
+    return false;
+  }
+  row.n += 1;
+  return row.n > 90;
+}
 
 function isDocument(request, url) {
   if (request.method !== "GET") return false;
@@ -20,8 +36,14 @@ function shellRequest(url) {
 
 export default {
   async fetch(request, env, ctx) {
+    if (tooFast(request)) {
+      return new Response(JSON.stringify({ error: "Too many requests" }), {
+        status: 429,
+        headers: { "content-type": "application/json", "cache-control": "private, no-store" },
+      });
+    }
     const url = new URL(request.url);
-    const cacheable = request.method === "GET" && url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/cron");
+    const cacheable = request.method === "GET" && url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/cron") && !url.pathname.startsWith("/api/alerts");
     const shell = isDocument(request, url);
     const cacheKey = shell ? shellRequest(url) : request;
     if (cacheable || shell) {
@@ -49,6 +71,12 @@ export default {
     const quotes = new Request(`https://forward-curve-charts.forward-curve.workers.dev/api/quotes?fill=1&step=${step}`, {
       headers: { "x-cf-cron": "1" },
     });
-    ctx.waitUntil(Promise.all([next.fetch(request, env, ctx), next.fetch(quotes, env, ctx)]));
+    const jobs = [next.fetch(request, env, ctx), next.fetch(quotes, env, ctx)];
+    if (cron.startsWith("15 ")) {
+      jobs.push(next.fetch(new Request("https://forward-curve-charts.forward-curve.workers.dev/api/alerts/check", {
+        headers: { "x-cf-cron": "1" },
+      }), env, ctx));
+    }
+    ctx.waitUntil(Promise.all(jobs));
   },
 };

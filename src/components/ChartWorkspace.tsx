@@ -271,6 +271,15 @@ export function ChartWorkspace() {
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedId, drawings, changeDrawings]);
 
+  async function postAlert(direction: "above" | "below", level: number) {
+    if (!viewModel || !Number.isFinite(level)) return;
+    await fetch("/api/alerts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ marketId: viewModel.id, direction, level }),
+    });
+  }
+
   function selectMarket(id: string) {
     setNavOpen(false);
     const m = listed.find((x) => x.id === id);
@@ -399,6 +408,18 @@ export function ChartWorkspace() {
                   : ""}
             </span>
             <em>{showingThis && payload ? (timeframe === "1d" || timeframe === "1w" ? "vs previous session" : "vs previous bar") : quote?.changeBasis === "22:00 UK" ? "vs 22:00 UK" : ""}</em>
+            {viewModel && headerPrice != null && (
+              <span className="alert-row">
+                <button type="button" onClick={() => postAlert("above", headerPrice)}>Alert above</button>
+                <button type="button" onClick={() => postAlert("below", headerPrice)}>Alert below</button>
+                {drawings.some((drawing) => drawing.type === "hline") && (
+                  <button type="button" onClick={() => {
+                    const line = [...drawings].reverse().find((drawing) => drawing.type === "hline");
+                    if (line && line.type === "hline") void postAlert("above", line.price);
+                  }}>Alert on H-line</button>
+                )}
+              </span>
+            )}
           </div>
         </header>
 
