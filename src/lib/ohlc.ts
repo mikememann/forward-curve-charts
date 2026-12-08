@@ -211,7 +211,11 @@ export async function loadOhlc(opts: {
     chart = await yahooChart(ticker, INTERVAL[timeframe], RANGE[timeframe]);
   } catch (e) {
     const message = e instanceof YahooError ? e.message : "Yahoo Finance request failed";
-    throw new YahooError(message, ticker);
+    const fallback = market?.continuous && ticker.toUpperCase() !== market.continuous.toUpperCase() && (timeframe === "1h" || timeframe === "15m") && message.includes("422");
+    if (!fallback || !market?.continuous) throw new YahooError(message, ticker);
+    warnings.push(`${ticker} has no ${timeframe} history on Yahoo (HTTP 422). Showing ${market.continuous} instead.`);
+    chart = await yahooChart(market.continuous, INTERVAL[timeframe], RANGE[timeframe]);
+    ticker = market.continuous;
   }
 
   const bucketed = bucketBars(chart.bars, timeframe);

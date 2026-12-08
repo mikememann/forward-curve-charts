@@ -249,6 +249,12 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
   }
   if (view.pence) base.units = "p";
   if (!base.lastUpdatedLabel && asOfUnix) base.lastUpdatedLabel = formatLondon(asOfUnix, "date");
+  if (view.id === "ttf") {
+    base.proxy = true;
+    base.contractLabel = "CME continuous";
+    base.proxyNote = `Stand-in for ICE Endex TTF. This is Yahoo TTF=F${base.lastUpdatedLabel ? `, as of ${base.lastUpdatedLabel}` : ""}. It is not the ICE front-month screen price.`;
+    base.changeBasis = base.changeBasis ? `${base.changeBasis} · stand-in` : "stand-in";
+  }
   return base;
 }
 
