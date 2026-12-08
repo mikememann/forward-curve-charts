@@ -67,6 +67,8 @@ interface Props {
   onSyncRange?: (range: { from: number; to: number }) => void;
   /** Highlighted 3M/6M/1Y/2Y window. Null means the user zoomed by hand. */
   rangePreset?: RangePreset | null;
+  /** Six-up panes keep indicator strips short so titles and the price plot fit. */
+  compact?: boolean;
   onManualRange?: () => void;
 }
 
@@ -351,8 +353,8 @@ export function PriceChart(props: Props) {
     }
 
     const panes = chart.panes();
-    if (panes[0]) panes[0].setStretchFactor(3.4);
-    for (let i = 1; i < panes.length; i++) panes[i].setStretchFactor(1);
+    if (panes[0]) panes[0].setStretchFactor(props.compact ? 6 : 3.4);
+    for (let i = 1; i < panes.length; i++) panes[i].setStretchFactor(props.compact ? 0.45 : 1);
 
     if (props.compare.length && bars.length) {
       const from = bars[0].time;

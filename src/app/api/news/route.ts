@@ -1,4 +1,5 @@
 import { marketNames } from "@/lib/newsFeeds";
+import { presentNews } from "@/lib/newsParse";
 import { readNewsMarket, readNewsPage } from "@/lib/newsRun";
 import { NextResponse } from "next/server";
 
@@ -18,11 +19,11 @@ export async function GET(req: Request) {
   const page = Math.max(0, Number(url.searchParams.get("page") ?? "0") || 0);
   const limit = Math.min(80, Math.max(1, Number(url.searchParams.get("limit") ?? "40") || 40));
   const file = market ? await readNewsMarket(market) : await readNewsPage(page, limit);
-  const items = file.items.filter((item) => {
+  const items = presentNews(file.items.filter((item) => {
     if (source && item.source.toLowerCase() !== source) return false;
     if (q && !`${item.title} ${item.snippet} ${item.source}`.toLowerCase().includes(q)) return false;
     return true;
-  });
+  }));
   const counts: Record<string, number> = "counts" in file ? file.counts as Record<string, number> : { [market]: items.length };
   return NextResponse.json(
     {

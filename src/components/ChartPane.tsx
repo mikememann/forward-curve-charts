@@ -59,6 +59,8 @@ interface Props {
   onToggleTools: () => void;
   /** Licence and source lines under the pane title. */
   notesOpen: boolean;
+  /** Six-up layout: keep the price plot larger than the indicator strips. */
+  compact?: boolean;
 }
 
 function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
@@ -354,6 +356,7 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
             syncRange={props.syncRange}
             onSyncTime={props.active ? props.onSyncTime : undefined}
             onSyncRange={props.onSyncRange}
+            compact={props.compact}
             rangePreset={settings.range}
             onManualRange={() => {
               if (settings.range) props.onManualRange();
