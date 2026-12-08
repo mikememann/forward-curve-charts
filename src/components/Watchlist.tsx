@@ -457,13 +457,13 @@ export function Watchlist(props: Props) {
                     </span>
                     <span className="wl-sub">{row.sub}{quote?.units ? ` · ${quote.units}` : ""}</span>
                     <span className="wl-px">
-                      {row.unavailable ? "—" : quote?.error ? "—" : quote?.stale || quote?.last == null ? "n/a" : formatPrice(quote.last, quote.decimals)}
+                      {row.unavailable ? "—" : quote?.last == null ? (quote?.error ? "—" : "n/a") : formatPrice(quote.last, quote.decimals)}
                     </span>
                     <span className={`wl-chg ${up ? "up" : ""} ${down ? "down" : ""}`}>
-                      {row.unavailable ? "" : quote?.error ? "error" : quote?.stale ? `last ${quote.lastUpdatedLabel ?? ""}` : quote ? `${formatChange(quote.change, quote.decimals)}  ${formatPct(quote.changePct)}` : "…"}
+                      {row.unavailable ? "" : quote?.last != null && quote.stale ? `last ${quote.lastUpdatedLabel ?? ""}` : quote?.error ? "error" : quote ? `${formatChange(quote.change, quote.decimals)}  ${formatPct(quote.changePct)}` : "…"}
                     </span>
                     <span className="wl-age">
-                      {row.unavailable ? row.reason : quote?.error ? quote.error : quote?.stale ? "not a current price" : quote?.changeBasis === "22:00 UK" ? `vs 22:00 UK · ${age ?? ""}` : age ?? ""}
+                      {row.unavailable ? row.reason : quote?.last != null && (quote.stale || quote.error) ? (quote.error ?? "not a current price") : quote?.changeBasis === "22:00 UK" ? `vs 22:00 UK · ${age ?? ""}` : age ?? ""}
                     </span>
                     {row.removable && (
                       <span

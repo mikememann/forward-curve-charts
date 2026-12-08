@@ -63,7 +63,7 @@ export const lsegMarkets: Market[] = [
     source: "yahoo",
     licence: YAHOO,
     attribution: "Yahoo Finance",
-    contract: { root: "ZL", venue: "CBT", months: "FHKNQUVZ", expiryMonthOffset: 0, expiryDay: 14 },
+    contract: { root: "ZL", venue: "CBT", months: "FHKNQUVZ", expiryMonthOffset: 0, expiryDay: 14, minDaysToExpiry: 12 },
     continuous: "ZL=F",
     proxyNote: "Stand-in for Dutch degummed soyoil FOB. This is CBOT soyoil in US cents per pound, not the Rotterdam physical in USD/t.",
   },
@@ -561,7 +561,7 @@ export const lsegMarkets: Market[] = [
     source: "yahoo",
     licence: YAHOO,
     attribution: "Yahoo Finance",
-    contract: { root: "KC", venue: "NYB", months: "HKNUZ", expiryMonthOffset: 0, expiryDay: 15 },
+    contract: { root: "KC", venue: "NYB", months: "HKNUZ", expiryMonthOffset: 0, expiryDay: 15, minDaysToExpiry: 12 },
     continuous: "KC=F",
   },
   {

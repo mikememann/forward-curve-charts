@@ -1,6 +1,6 @@
 import { allowKvWrites, onCloudflare, readStoredRaw, writeStoredRaw } from "@/lib/barStore";
 import { cacheControl, ohlcCacheKind } from "@/lib/cachePolicy";
-import { contractReadyKey, readyKey, weeklyReadyKey } from "@/lib/chartReady";
+import { contractReadyKey, patchReadyFreshness, readyKey, weeklyReadyKey } from "@/lib/chartReady";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { findMarket } from "@/lib/marketModel";
 import { seriesId } from "@/lib/ohlcStore";
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
     const symbol = ticker || market.ticker;
     const stored = await readStoredRaw(contractReadyKey(seriesId(market.id, symbol), strip));
     if (stored && stored.startsWith("{")) {
-      return new Response(stored, {
+      return new Response(patchReadyFreshness(stored), {
         headers: {
           "Content-Type": "application/json",
           "Cache-Control": cacheControl("daily"),
@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
     for (const symbol of symbols) {
       const stored = await readStoredRaw(weeklyReadyKey(seriesId(market.id, symbol)));
       if (stored && stored.startsWith("{")) {
-        return new Response(stored, {
+        return new Response(patchReadyFreshness(stored), {
           headers: {
             "Content-Type": "application/json",
             "Cache-Control": cacheControl("daily"),
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
     const symbol = ticker || market.ticker;
     const stored = await readStoredRaw(readyKey(seriesId(market.id, symbol)));
     if (stored && stored.startsWith("{")) {
-      return new Response(stored, {
+      return new Response(patchReadyFreshness(stored), {
         headers: {
           "Content-Type": "application/json",
           "Cache-Control": cacheControl("daily"),
@@ -87,6 +87,9 @@ export async function GET(req: NextRequest) {
         },
       });
     }
+  }
+  if (market?.sourceKind === "euronext" && (timeframe === "15m" || timeframe === "1h")) {
+    return json({ error: `${market.name} publishes a daily settlement. Open it on 1d.`, ticker, timeframe, marketId: market.id }, 400);
   }
   const yahooTicker = !market || market.sourceKind === "yahoo";
   if (yahooTicker && (!ticker || !TICKER_RE.test(ticker))) return bad("ticker is required (Yahoo symbol, e.g. BZG27.NYM or GBPUSD=X), or pass formula");

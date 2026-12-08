@@ -1,3 +1,5 @@
+import { formatLondon, isStaleQuote } from "@/lib/time";
+
 /**
  * A daily chart body stored as one JSON string.
  * A request returns that string. It does not parse the bars or build them again.
@@ -99,9 +101,30 @@ export function chartReadyJson(header: ReadyHeader, rows: number[][], timeframe 
   const parts = new Array<string>(rows.length);
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    parts[i] = `{"time":${row[0]},"open":${row[1]},"high":${row[2]},"low":${row[3]},"close":${row[4]},"volume":${row[5] ?? 0}}`;
+    const high = Math.max(row[1], row[2], row[3], row[4]);
+    const low = Math.min(row[1], row[2], row[3], row[4]);
+    parts[i] = `{"time":${row[0]},"open":${row[1]},"high":${high},"low":${low},"close":${row[4]},"volume":${row[5] ?? 0}}`;
   }
   return `${head.slice(0, -1)},"bars":[${parts.join(",")}]}`;
+}
+
+/**
+ * The stored chart says stale:false even when the last bar is days behind.
+ * Rewrite only the header fields. The bar array is not parsed.
+ */
+export function patchReadyFreshness(text: string, now = new Date()): string {
+  const match = /"lastBarUnix":(\d+)/.exec(text);
+  if (!match || !text.startsWith("{")) return text;
+  const unix = Number(match[1]);
+  const stale = isStaleQuote(unix, now);
+  const reason = stale
+    ? `Last bar is ${formatLondon(unix, "date")}. That session is behind the latest trading day, so this is not a current price.`
+    : null;
+  const age = Math.max(0, Math.round(now.getTime() / 1000 - unix));
+  return text
+    .replace(/"ageSeconds":(?:null|-?\d+)/, `"ageSeconds":${age}`)
+    .replace(/"stale":(?:true|false)/, `"stale":${stale}`)
+    .replace(/"staleReason":(?:null|"(?:\\.|[^"\\])*")/, `"staleReason":${JSON.stringify(reason)}`);
 }
 
 export function sma200(rows: number[][]): number | null {

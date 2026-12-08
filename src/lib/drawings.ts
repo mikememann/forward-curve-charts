@@ -103,6 +103,41 @@ export function drawingStorageKey(paneId: string, seriesId: string): string {
   return `mm-charts:drawings:v2:${paneId}:${seriesId}`;
 }
 
+export interface DrawingFile {
+  unit: string | null;
+  source: string | null;
+  seriesKey: string;
+  drawings: Drawing[];
+}
+
+/** Drawings belong to the market. The unit and source say whether they fit the scale now on screen. */
+export function drawingMarketKey(paneId: string, marketId: string): string {
+  return `mm-charts:drawings:v3:${paneId}:${marketId}`;
+}
+
+export function parseDrawingFile(raw: string | null): DrawingFile | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<DrawingFile>;
+    if (!parsed || !Array.isArray(parsed.drawings)) return null;
+    return {
+      unit: typeof parsed.unit === "string" ? parsed.unit : null,
+      source: typeof parsed.source === "string" ? parsed.source : null,
+      seriesKey: typeof parsed.seriesKey === "string" ? parsed.seriesKey : "",
+      drawings: sanitizeDrawings(parsed.drawings),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** A line drawn in IG points must not stay on a USD scale. Same unit and source, or it stays hidden. */
+export function drawingsFit(file: DrawingFile, unit: string | null, source: string | null): boolean {
+  if (file.unit && unit && file.unit !== unit) return false;
+  if (file.source && source && file.source !== source) return false;
+  return true;
+}
+
 /** Nearest of the bar's open, high, low and close. */
 export function magnetToBar(price: number, bar: { open: number; high: number; low: number; close: number }): number {
   let best = bar.close;
