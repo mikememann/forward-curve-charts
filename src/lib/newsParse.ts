@@ -1,11 +1,11 @@
-import { NEWS_SHARDS } from "@/lib/newsFeeds";
+import { NEWS_SHARDS, type MarketKeyword } from "@/lib/newsFeeds";
 
 /** Minutes past the hour, in both GMT and BST, when a shard may run. */
-export const NEWS_MINUTES = [20, 25, 30, 35, 40, 45] as const;
+export const NEWS_MINUTES = [20, 25, 30, 35, 40, 45, 50] as const;
 export const NEWS_HOURS = [8, 12, 16] as const;
 
 export const NEWS_KEEP_DAYS = 21;
-export const NEWS_PER_MARKET = 8;
+export const NEWS_PER_MARKET = 20;
 const BODY_CAP = 80_000;
 const SNIPPET_CAP = 140;
 const TITLE_CAP = 180;
@@ -75,6 +75,22 @@ export function parseRss(xml: string, limit = 6): RssItem[] {
     items.push({ title: headline, source, time: Math.round(published / 1000), url, snippet });
   }
   return items;
+}
+
+/** Markets whose phrases appear in a Bloomberg headline. */
+export function matchMarkets(text: string, rules: MarketKeyword[]): { id: string; name: string }[] {
+  const hay = ` ${text.toLowerCase().replace(/[^a-z0-9/]+/g, " ").replace(/ +/g, " ")} `;
+  const seen = new Set<string>();
+  const found: { id: string; name: string }[] = [];
+  for (const rule of rules) {
+    if (!rule.terms.some((term) => hay.includes(` ${term.trim()} `))) continue;
+    for (const market of rule.ids) {
+      if (seen.has(market.id)) continue;
+      seen.add(market.id);
+      found.push(market);
+    }
+  }
+  return found;
 }
 
 export function dedupeNews(items: NewsItem[], nowSec: number): NewsItem[] {

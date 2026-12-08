@@ -1,7 +1,7 @@
 import "server-only";
 import { readStoredJson, writeStoredJson } from "@/lib/barStore";
-import { feedsForShard, NEWS_SHARDS, type NewsFeed } from "@/lib/newsFeeds";
-import { dedupeNews, parseRss, sameNews, type NewsItem, type RssItem } from "@/lib/newsParse";
+import { BLOOMBERG_RULES, feedsForShard, NEWS_SHARDS, type NewsFeed } from "@/lib/newsFeeds";
+import { dedupeNews, matchMarkets, parseRss, sameNews, type NewsItem, type RssItem } from "@/lib/newsParse";
 import { probeIgNews } from "@/lib/ig";
 
 const KEY = (shard: number) => `news:v1:shard:${shard}`;
@@ -23,6 +23,8 @@ export interface NewsShardResult {
   subrequests: number;
   ig: { status: number; note: string } | null;
   fails: string[];
+  jsonMs: number;
+  bytes: number;
 }
 
 export async function runNewsShard(shard: number, now = new Date()): Promise<NewsShardResult> {
@@ -62,8 +64,11 @@ export async function runNewsShard(shard: number, now = new Date()): Promise<New
   const carried = previous.items.filter((item) => failed.has(item.marketId));
   const items = dedupeNews([...fresh, ...carried], Math.floor(now.getTime() / 1000));
   const changed = !sameNews(items, previous.items) || (shard === 0 && ig?.at !== previous.ig?.at);
+  const file: NewsShardFile = { at: Math.floor(now.getTime() / 1000), items, ...(ig ? { ig } : {}) };
+  const jsonStarted = Date.now();
+  const payload = JSON.stringify(file);
+  const jsonMs = Date.now() - jsonStarted;
   if (changed) {
-    const file: NewsShardFile = { at: Math.floor(now.getTime() / 1000), items, ...(ig ? { ig } : {}) };
     await writeStoredJson(KEY(shard), file);
     subrequests += 1;
   }
@@ -77,6 +82,8 @@ export async function runNewsShard(shard: number, now = new Date()): Promise<New
     subrequests,
     ig: ig ? { status: ig.status, note: ig.note } : null,
     fails,
+    jsonMs,
+    bytes: payload.length,
   };
 }
 
@@ -98,7 +105,9 @@ async function readShard(shard: number): Promise<NewsShardFile> {
 }
 
 async function fetchRss(feed: NewsFeed): Promise<{ items: RssItem[]; parseMs: number }> {
-  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(`${feed.query} when:14d`)}&hl=en-GB&gl=GB&ceid=GB:en`;
+  const url = feed.url
+    ? feed.url
+    : `https://news.google.com/rss/search?q=${encodeURIComponent(`${feed.query} when:14d`)}&hl=en-GB&gl=GB&ceid=GB:en`;
   const res = await fetch(url, {
     headers: {
       Accept: "application/rss+xml, application/xml, text/xml",
@@ -109,12 +118,21 @@ async function fetchRss(feed: NewsFeed): Promise<{ items: RssItem[]; parseMs: nu
   if (!res.ok) throw new Error(`rss ${res.status}`);
   const xml = (await res.text()).slice(0, 80_000);
   const started = Date.now();
-  const items = parseRss(xml);
+  const items = parseRss(xml, feed.bloomberg ? 30 : 20).map((item) => (
+    /bloomberg/i.test(item.source) || feed.bloomberg ? { ...item, source: "Bloomberg" } : item
+  ));
   return { items, parseMs: Date.now() - started };
 }
 
 function assignFeed(feed: NewsFeed, items: RssItem[]): NewsItem[] {
   const out: NewsItem[] = [];
+  if (feed.bloomberg) {
+    for (const item of items) {
+      const markets = matchMarkets(`${item.title} ${item.snippet}`, BLOOMBERG_RULES);
+      for (const market of markets) out.push({ marketId: market.id, ...item, source: "Bloomberg" });
+    }
+    return out;
+  }
   for (const market of feed.markets) {
     for (const item of items) out.push({ marketId: market.id, ...item });
   }
