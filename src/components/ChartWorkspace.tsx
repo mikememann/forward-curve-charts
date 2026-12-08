@@ -10,6 +10,7 @@ import { Watchlist, type CustomSymbol } from "@/components/Watchlist";
 import { buildNotices } from "@/lib/notices";
 import { ChartPane, type PaneHandle, type PaneSnapshot } from "@/components/ChartPane";
 import { MarketNews, NewsView } from "@/components/NewsView";
+import { needsDailyChart } from "@/lib/dailyChart";
 import { allCurves, presentMarkets, type MarketView } from "@/lib/marketModel";
 import { fetchCurve, readApiJson } from "@/lib/clientCache";
 import { CHROME_KEY, drawOpen, emptyChrome, parseChrome, setLayoutDraw, setPaneDraw, type ChromePrefs } from "@/lib/chrome";
@@ -24,6 +25,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const COMPARE_COLORS = ["#ff8a65", "#4fc3f7", "#ce93d8"];
 const TFS: Timeframe[] = ["15m", "1h", "1d", "1w"];
+
+function coerceDaily(layout: DeskLayout): DeskLayout {
+  return {
+    ...layout,
+    panes: layout.panes.map((pane) => {
+      const market = presentMarkets().find((row) => row.id === pane.marketId);
+      if (needsDailyChart(market) && (pane.timeframe === "15m" || pane.timeframe === "1h")) {
+        return { ...pane, timeframe: "1d" };
+      }
+      return pane;
+    }),
+  };
+}
 
 type Prefs = {
   marketId?: string;
@@ -114,9 +128,9 @@ export function ChartWorkspace() {
     const strip = url.get("strip");
     if (fromUrl) {
       if (strip && fromUrl.panes[fromUrl.active]) fromUrl.panes[fromUrl.active].strip = strip;
-      setDesk(fromUrl);
+      setDesk(coerceDaily(fromUrl));
     } else if (savedLayout && savedLayout.panes?.length && savedLayout.panes.every((p) => p && p.marketId && p.show)) {
-      setDesk({ ...savedLayout, panes: savedLayout.panes.map((p) => ({ ...p, strip: p.strip || "front", source: p.source || "auto", range: p.range ?? null })) });
+      setDesk(coerceDaily({ ...savedLayout, panes: savedLayout.panes.map((p) => ({ ...p, strip: p.strip || "front", source: p.source || "auto", range: p.range ?? null })) }));
     } else {
       const tf = url.get("tf");
       const id = url.get("m") || prefs?.marketId || "brent";
@@ -128,11 +142,8 @@ export function ChartWorkspace() {
       if (prefs?.show) base.panes[0].show = { ...DEFAULT_TOGGLES, ...prefs.show };
       if (url.get("view") === "curve") base.panes[0].view = "curve";
       if (picked?.preferContinuous || picked?.id === "brent") base.panes[0].seriesMode = "continuous";
-      if ((picked?.dailyOnly || picked?.sourceKind === "euronext") && (base.panes[0].timeframe === "15m" || base.panes[0].timeframe === "1h")) {
-        base.panes[0].timeframe = "1d";
-      }
       if (strip) base.panes[0].strip = strip;
-      setDesk(base);
+      setDesk(coerceDaily(base));
     }
     setChrome(parseChrome(localStorage.getItem(CHROME_KEY)));
     setHydrated(true);
@@ -168,6 +179,12 @@ export function ChartWorkspace() {
   const curveId = curvePick ?? viewModel?.curveId ?? "brent";
   const ticker = viewModel ? (seriesMode === "continuous" && viewModel.continuous ? viewModel.continuous : viewModel.contractTicker ?? viewModel.ticker) : "";
   const payload = snap?.payload ?? null;
+  const igDown = Boolean(
+    viewModel?.igEpic
+    && payload
+    && payload.priceSource !== "ig"
+    && (payload.warnings ?? []).some((warning) => /IG did not|IG returned no|Showing the free/i.test(warning)),
+  );
   const chartError = snap?.error ?? null;
   const hover = snap?.hover ?? null;
   const drawings = snap?.drawings ?? [];
@@ -289,7 +306,7 @@ export function ChartWorkspace() {
       seriesMode: m?.preferContinuous || m?.id === "brent" ? "continuous" : "contract",
       timeframe: m?.intradayOnly && (p.timeframe === "1d" || p.timeframe === "1w")
         ? "1h"
-        : (m?.dailyOnly || m?.sourceKind === "euronext") && (p.timeframe === "15m" || p.timeframe === "1h")
+        : needsDailyChart(m) && (p.timeframe === "15m" || p.timeframe === "1h")
           ? "1d"
           : p.timeframe,
       view: p.view === "curve" && m && !m.curveId ? "chart" : p.view,
@@ -450,8 +467,11 @@ export function ChartWorkspace() {
             <div className="seg" aria-label="Data source">
               <button className={(pane.source || "auto") === "auto" ? "on" : ""} type="button" onClick={() => updateActive({ source: "auto" })}>Auto</button>
               <button className={pane.source === "free" ? "on" : ""} type="button" title="The free feed for this market. Not converted into IG points." onClick={() => updateActive({ source: "free" })}>Free</button>
-              <button className={pane.source === "ig" ? "on" : ""} type="button" title="IG spread-bet points, true OHLC. Read-only." onClick={() => updateActive({ source: "ig" })}>IG</button>
+              <button className={pane.source === "ig" ? "on" : ""} type="button" title={igDown ? "IG is unavailable. The chart is on the free series." : "IG spread-bet points, true OHLC. Read-only."} onClick={() => updateActive({ source: "ig" })}>IG</button>
             </div>
+          )}
+          {viewModel?.igEpic && igDown && (
+            <span className="source-fallback">IG unavailable · showing {payload?.source || "the free series"}</span>
           )}
           {payload?.iceContracts && payload.iceContracts.length > 0 && showingThis && (
             <label className="compare">
@@ -659,6 +679,7 @@ export function ChartWorkspace() {
                       saveChrome(setPaneDraw(chrome, layoutShown, id, !drawOpen(chrome, layoutShown, id)));
                     }}
                     notesOpen={chrome.notes}
+                    compact={layoutShown >= 6}
                     active={index === desk.active}
                     compare={compare}
                     listed={listed}

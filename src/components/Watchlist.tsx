@@ -134,6 +134,7 @@ export function Watchlist(props: Props) {
   const [order, setOrder] = useState<WatchOrder | null>(null);
   const [orderReady, setOrderReady] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
   const dragRef = useRef<{ kind: "group" | "item"; group: string; id: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   function clearDrag() {
@@ -206,7 +207,7 @@ export function Watchlist(props: Props) {
         ric: null,
       }));
     }
-    const markets = props.markets.filter((m) => m.group === group || m.alsoIn === group).map((m) => {
+    const markets = props.markets.filter((m) => m.group === group).map((m) => {
       const quote = props.quotes[m.id];
       const sub = quote?.contractLabel || (m.preferContinuous ? m.ticker : m.contractLabel ?? m.ticker);
       return { id: m.id, name: m.name, sub, removable: null as string | null, exactness: m.exactness, unavailable: false, reason: "", ric: m.ric };
@@ -222,6 +223,14 @@ export function Watchlist(props: Props) {
       ric: u.ric ?? null,
     }));
     return [...markets, ...missing];
+  }
+
+  function groupLabel(group: string) {
+    return group.replace(/^LSEG · /, "");
+  }
+
+  function toggleGroup(group: string) {
+    setClosed((prev) => ({ ...prev, [group]: !prev[group] }));
   }
 
   function rowVisible(group: string, row: ListRow) {
@@ -295,7 +304,7 @@ export function Watchlist(props: Props) {
               >
                 <div className="wl-head">
                   {sorting && <span className="wl-handle" draggable aria-label="Drag group" onDragStart={(e) => { e.dataTransfer.setData("text/plain", block.group); dragRef.current = { kind: "group", group: block.group, id: block.group }; }} onDragEnd={clearDrag}>⋮⋮</span>}
-                  <h3>{block.group}</h3>
+                  <button type="button" className="wl-fold" onClick={() => toggleGroup(block.group)}>{closed[block.group] ? "▸" : "▾"} {groupLabel(block.group)}</button>
                   {editing && sorting && (
                     <span className="wl-nudges">
                       <button type="button" aria-label="Move group up" onClick={() => saveGroups(moveBy(groupIds(), block.group, -1))}>↑</button>
@@ -303,9 +312,9 @@ export function Watchlist(props: Props) {
                     </span>
                   )}
                 </div>
-                {!filtering && igNote && <p className="wl-sub" style={{ padding: "6px 12px" }}>{igNote}</p>}
-                {!filtering && igAsOf && <p className="wl-sub" style={{ padding: "0 12px 6px" }}>IG quotes as of {igAsOf.slice(11, 16)} UTC</p>}
-                {igShown.map((row) => (
+                {!filtering && !closed[block.group] && igNote && <p className="wl-sub" style={{ padding: "6px 12px" }}>{igNote}</p>}
+                {!filtering && !closed[block.group] && igAsOf && <p className="wl-sub" style={{ padding: "0 12px 6px" }}>IG quotes as of {igAsOf.slice(11, 16)} UTC</p>}
+                {(!closed[block.group] || filtering) && igShown.map((row) => (
                   <div
                     key={row.epic}
                     role="button"
@@ -383,7 +392,7 @@ export function Watchlist(props: Props) {
             >
               <div className="wl-head">
                 {sorting && <span className="wl-handle" draggable aria-label="Drag group" onDragStart={(e) => { e.dataTransfer.setData("text/plain", group); dragRef.current = { kind: "group", group, id: group }; }} onDragEnd={clearDrag}>⋮⋮</span>}
-                <h3>{group}</h3>
+                <button type="button" className="wl-fold" onClick={() => toggleGroup(group)}>{!filtering && closed[group] ? "▸" : "▾"} {groupLabel(group)}</button>
                 {editing && sorting && (
                   <span className="wl-nudges">
                     <button type="button" aria-label="Move group up" onClick={() => saveGroups(moveBy(groupIds(), group, -1))}>↑</button>
@@ -391,7 +400,7 @@ export function Watchlist(props: Props) {
                   </span>
                 )}
               </div>
-              {rows.map((row) => {
+              {!( !filtering && closed[group]) && rows.map((row) => {
                 const quote = props.quotes[row.id];
                 const active = props.selectedId === row.id;
                 const up = (quote?.change ?? 0) > 0;

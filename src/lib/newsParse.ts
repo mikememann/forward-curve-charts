@@ -114,6 +114,42 @@ export function dedupeNews(items: NewsItem[], nowSec: number): NewsItem[] {
   });
 }
 
+const JUNK_HOST = /(^|\.)(coinmarketcap|coingecko|gofundme|justgiving|coinbase|binance)\./i;
+const JUNK_TEXT = /crypto converter|currency converter|charity appeal|donate now|gofundme|justgiving/i;
+
+/** Converter pages and charity appeals that the review found under FX and Tesco. */
+export function newsJunk(item: { title: string; url: string; snippet?: string }): boolean {
+  if (JUNK_TEXT.test(`${item.title} ${item.snippet ?? ""}`)) return true;
+  try {
+    return JUNK_HOST.test(new URL(item.url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** One row per link and per headline. Junk is dropped. Newest copy wins. */
+export function presentNews(items: NewsItem[]): NewsItem[] {
+  const seenUrl = new Set<string>();
+  const seenTitle = new Set<string>();
+  const out: NewsItem[] = [];
+  for (const item of [...items].sort((a, b) => b.time - a.time)) {
+    if (newsJunk(item)) continue;
+    let url = item.url;
+    try {
+      const parsed = new URL(item.url);
+      url = `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      /* Keep the raw string. */
+    }
+    const title = norm(item.title);
+    if (seenUrl.has(url) || (title && seenTitle.has(title))) continue;
+    seenUrl.add(url);
+    if (title) seenTitle.add(title);
+    out.push(item);
+  }
+  return out;
+}
+
 export function sameNews(a: NewsItem[], b: NewsItem[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
