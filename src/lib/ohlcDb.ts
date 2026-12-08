@@ -100,16 +100,12 @@ export async function repairOhlcRange(marketId: string, ticker: string): Promise
     return next;
   });
   if (!fixed) return { id, fixed: 0, wrote: false };
-  const writes = await saveOhlc({
-    id: stored.meta.id,
-    marketId: stored.meta.marketId,
-    name: stored.meta.name,
-    ticker: stored.meta.ticker,
-    source: stored.meta.source,
-    contract: stored.meta.contract,
-    units: stored.meta.units,
-  }, bars);
-  return { id, fixed, wrote: writes > 0 };
+  const grouped = groupByYear(bars);
+  for (const [year, rows] of grouped) {
+    await writeStoredJson(YEAR(id, year), compactBars(rows));
+  }
+  await writeChartReady(stored.meta.marketId, stored.meta.ticker, compactBars(bars));
+  return { id, fixed, wrote: true };
 }
 
 export async function readOhlcBars(id: string): Promise<{ meta: OhlcMeta | null; bars: Bar[] }> {
