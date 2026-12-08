@@ -1,5 +1,6 @@
 import "server-only";
 import { listStoredKeys, readStoredJson, readStoredRaw, writeStoredJson, writeStoredRaw } from "@/lib/barStore";
+import { sanitiseBar } from "@/lib/bars";
 import { bucketWeekly, chartReadyJson, readyKey, sma200, weeklyReadyKey } from "@/lib/chartReady";
 import { loadEuronextContracts, type EnxSymbol } from "@/lib/euronext";
 import { CLOSE_ONLY_NOTE } from "@/lib/history";
@@ -85,6 +86,30 @@ export async function readOhlcMeta(id: string): Promise<OhlcMeta | null> {
 
 export async function readOhlcYear(id: string, year: number): Promise<Bar[]> {
   return expandBars(await readStoredJson(YEAR(id, year)));
+}
+
+/** Rewrite bars whose close sits outside the high-low, then store the repaired file. */
+export async function repairOhlcRange(marketId: string, ticker: string): Promise<{ id: string; fixed: number; wrote: boolean }> {
+  const id = seriesId(marketId, ticker);
+  const stored = await readOhlcBars(id);
+  if (!stored.meta || !stored.bars.length) return { id, fixed: 0, wrote: false };
+  let fixed = 0;
+  const bars = stored.bars.map((bar) => {
+    const next = sanitiseBar(bar);
+    if (next.high !== bar.high || next.low !== bar.low) fixed += 1;
+    return next;
+  });
+  if (!fixed) return { id, fixed: 0, wrote: false };
+  const writes = await saveOhlc({
+    id: stored.meta.id,
+    marketId: stored.meta.marketId,
+    name: stored.meta.name,
+    ticker: stored.meta.ticker,
+    source: stored.meta.source,
+    contract: stored.meta.contract,
+    units: stored.meta.units,
+  }, bars);
+  return { id, fixed, wrote: writes > 0 };
 }
 
 export async function readOhlcBars(id: string): Promise<{ meta: OhlcMeta | null; bars: Bar[] }> {
