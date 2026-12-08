@@ -75,8 +75,8 @@ export async function runNewsShard(shard: number, now = new Date()): Promise<New
   if (changed) {
     await writeStoredJson(KEY(shard), file);
     subrequests += 1;
-    subrequests += await publishShardNews(shard, items, file.at);
   }
+  subrequests += await publishShardNews(shard, items, file.at);
   return {
     shard,
     feeds: feeds.length,
