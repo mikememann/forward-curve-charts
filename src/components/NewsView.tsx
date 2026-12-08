@@ -34,7 +34,7 @@ export function NewsView(props: { marketId: string }) {
     setMarket(props.marketId);
   }, [props.marketId]);
   const sources = useMemo(() => {
-    const names = new Set<string>();
+    const names = new Set<string>(["X"]);
     for (const item of file.items) {
       if (!market || item.marketId === market) names.add(item.source);
     }
@@ -82,7 +82,7 @@ export function NewsView(props: { marketId: string }) {
         ))}
       </ul>
       {!file.loading && !items.length && <p className="muted">No headlines for this filter. The feed checks at 08:00, 12:00 and 16:00 UK.</p>}
-      <p className="news-terms">Headlines are from Google News RSS for a personal feed. The link opens the publisher. Full articles are not stored.</p>
+      <p className="news-terms">Headlines are from Google News RSS and Bloomberg for a personal feed. X posts are added by a scheduled search. The link opens the publisher. Full articles are not stored.</p>
     </section>
   );
 }
@@ -109,7 +109,11 @@ function NewsItemRow(props: { item: NewsRow; showMarket: boolean; name: string }
   return (
     <li>
       <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
-      <span>{props.showMarket ? `${props.name} · ` : ""}{item.source} · {formatLondon(item.time)}</span>
+      <span>
+        {props.showMarket ? `${props.name} · ` : ""}
+        {item.source === "X" && item.snippet ? `${item.snippet} · ` : ""}
+        {item.source} · {formatLondon(item.time)}
+      </span>
     </li>
   );
 }

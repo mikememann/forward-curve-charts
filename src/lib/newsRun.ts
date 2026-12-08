@@ -2,9 +2,11 @@ import "server-only";
 import { readStoredJson, writeStoredJson } from "@/lib/barStore";
 import { BLOOMBERG_RULES, feedsForShard, NEWS_SHARDS, type NewsFeed } from "@/lib/newsFeeds";
 import { dedupeNews, matchMarkets, parseRss, sameNews, type NewsItem, type RssItem } from "@/lib/newsParse";
+import { mergeXItems } from "@/lib/xIngest";
 import { probeIgNews } from "@/lib/ig";
 
 const KEY = (shard: number) => `news:v1:shard:${shard}`;
+const X_KEY = "news:v1:x";
 const IG_AGAIN_SEC = 14 * 86_400;
 
 export interface NewsShardFile {
@@ -88,11 +90,32 @@ export async function runNewsShard(shard: number, now = new Date()): Promise<New
 }
 
 export async function readNews(): Promise<{ refreshedAt: number | null; ig: { status: number; note: string } | null; items: NewsItem[] }> {
-  const files = await Promise.all(Array.from({ length: NEWS_SHARDS }, (_, shard) => readShard(shard)));
-  const items = dedupeNews(files.flatMap((file) => file.items), Math.floor(Date.now() / 1000));
-  const refreshedAt = files.reduce((max, file) => Math.max(max, file.at), 0) || null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const [files, xFile] = await Promise.all([
+    Promise.all(Array.from({ length: NEWS_SHARDS }, (_, shard) => readShard(shard))),
+    readX(),
+  ]);
+  const items = [
+    ...dedupeNews(files.flatMap((file) => file.items), nowSec),
+    ...mergeXItems(xFile.items, [], nowSec),
+  ].sort((a, b) => b.time - a.time);
+  const refreshedAt = Math.max(files.reduce((max, file) => Math.max(max, file.at), 0), xFile.at) || null;
   const igFile = files.find((file) => file.ig);
   return { refreshedAt, ig: igFile?.ig ? { status: igFile.ig.status, note: igFile.ig.note } : null, items };
+}
+
+export async function readX(): Promise<NewsShardFile> {
+  const raw = await readStoredJson(X_KEY);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { at: 0, items: [] };
+  const file = raw as Partial<NewsShardFile>;
+  return { at: typeof file.at === "number" ? file.at : 0, items: Array.isArray(file.items) ? file.items.filter(isItem) : [] };
+}
+
+export async function writeX(items: NewsItem[], nowSec: number): Promise<boolean> {
+  const previous = await readX();
+  if (sameNews(items, previous.items)) return false;
+  await writeStoredJson(X_KEY, { at: nowSec, items });
+  return true;
 }
 
 async function readShard(shard: number): Promise<NewsShardFile> {
