@@ -9,6 +9,7 @@ import { NotesChip, NotesPanel, useChartNotices } from "@/components/NoticeStack
 import { Watchlist, type CustomSymbol } from "@/components/Watchlist";
 import { buildNotices } from "@/lib/notices";
 import { ChartPane, type PaneHandle, type PaneSnapshot } from "@/components/ChartPane";
+import { MarketNews, NewsView } from "@/components/NewsView";
 import { allCurves, presentMarkets, type MarketView } from "@/lib/marketModel";
 import { fetchCurve, readApiJson } from "@/lib/clientCache";
 import { CHROME_KEY, drawOpen, emptyChrome, parseChrome, setLayoutDraw, setPaneDraw, type ChromePrefs } from "@/lib/chrome";
@@ -51,6 +52,7 @@ export function ChartWorkspace() {
   const [timeSync, setTimeSync] = useState<{ time: number | null; source: number } | null>(null);
   const [menu, setMenu] = useState(false);
   const [chrome, setChrome] = useState<ChromePrefs>(emptyChrome);
+  const [surface, setSurface] = useState<"chart" | "curve" | "news">("chart");
   const [navOpen, setNavOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const listed = useMemo(() => (hydrated ? presentMarkets() : []), [hydrated]);
@@ -537,12 +539,13 @@ export function ChartWorkspace() {
           <button className={`toggle ${desk.syncTime ? "on" : ""}`} type="button" title="Pan and zoom every pane together" onClick={() => setDesk((d) => ({ ...d, syncTime: !d.syncTime }))}>Sync time</button>
           <button className={`toggle ${desk.linkSymbol ? "on" : ""}`} type="button" title="The next symbol applies to every pane" onClick={() => setDesk((d) => ({ ...d, linkSymbol: !d.linkSymbol }))}>Link symbol</button>
           <div className="seg view-switch">
-            <button className={view === "chart" ? "on" : ""} type="button" onClick={() => setView("chart")}>Chart</button>
-            <button className={view === "curve" ? "on" : ""} type="button" onClick={() => setView("curve")}>Curve</button>
+            <button className={surface === "chart" ? "on" : ""} type="button" onClick={() => { setSurface("chart"); setView("chart"); }}>Chart</button>
+            <button className={surface === "curve" ? "on" : ""} type="button" onClick={() => { setSurface("curve"); setView("curve"); }}>Curve</button>
+            <button className={surface === "news" ? "on" : ""} type="button" onClick={() => setSurface("news")}>News</button>
           </div>
         </div>
 
-        {(layoutShown > 1 || view === "chart") && (
+        {surface !== "news" && (layoutShown > 1 || view === "chart") && (
           <>
             {layoutShown === 1 && chrome.notes && (
               <>
@@ -667,13 +670,16 @@ export function ChartWorkspace() {
                 compare={compare}
                 onDrawingsChange={changeDrawings}
                 onSelect={setSelectedId}
+                marketId={marketId}
               />
               )}
             </div>
           </>
         )}
 
-        {layoutShown === 1 && view === "curve" && (
+        {surface === "news" && <NewsView marketId={marketId} />}
+
+        {surface !== "news" && layoutShown === 1 && view === "curve" && (
           <div className="curve-stage">
             <div className="curve-switch">
               {curves.map((c) => (
@@ -710,6 +716,7 @@ function Inspector(props: {
   compare: CompareSeries[];
   onDrawingsChange: (next: Drawing[]) => void;
   onSelect: (id: string | null) => void;
+  marketId: string;
 }) {
   const t = props.trade;
   const rr = t ? riskReward(t) : null;
@@ -720,6 +727,7 @@ function Inspector(props: {
   }
   return (
     <aside className="inspector">
+      <MarketNews marketId={props.marketId} />
       <h3>Readout</h3>
       {props.bar ? (
         <dl>

@@ -1,0 +1,141 @@
+"use client";
+
+import { formatLondon } from "@/lib/time";
+import { useEffect, useMemo, useState } from "react";
+
+export interface NewsRow {
+  marketId: string;
+  title: string;
+  source: string;
+  time: number;
+  url: string;
+  snippet: string;
+}
+
+interface MarketCount {
+  id: string;
+  name: string;
+  count: number;
+}
+
+interface NewsFile {
+  refreshedAt: number | null;
+  ig: { status: number; note: string } | null;
+  markets: MarketCount[];
+  items: NewsRow[];
+}
+
+export function NewsView(props: { marketId: string }) {
+  const file = useNews(null);
+  const [market, setMarket] = useState(props.marketId);
+  const [source, setSource] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    setMarket(props.marketId);
+  }, [props.marketId]);
+  const sources = useMemo(() => {
+    const names = new Set<string>();
+    for (const item of file.items) {
+      if (!market || item.marketId === market) names.add(item.source);
+    }
+    return [...names].sort();
+  }, [file.items, market]);
+  const items = file.items.filter((item) => {
+    if (market && item.marketId !== market) return false;
+    if (source && item.source !== source) return false;
+    if (q && !`${item.title} ${item.snippet} ${item.source}`.toLowerCase().includes(q.toLowerCase())) return false;
+    return true;
+  });
+  return (
+    <section className="news-view">
+      <header className="news-bar">
+        <h2>News</h2>
+        <p>{file.refreshedAt ? `Last refresh ${formatLondon(file.refreshedAt)} UK` : file.error ? file.error : "Waiting for the first refresh."}</p>
+      </header>
+      <div className="news-filters">
+        <label>
+          Market
+          <select value={market} onChange={(e) => setMarket(e.target.value)}>
+            <option value="">All</option>
+            {file.markets.map((row) => (
+              <option key={row.id} value={row.id}>{row.name} ({row.count})</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Source
+          <select value={source} onChange={(e) => setSource(e.target.value)}>
+            <option value="">All</option>
+            {sources.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="news-search">
+          Search
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Headline" />
+        </label>
+      </div>
+      <ul className="news-list">
+        {items.map((item) => (
+          <NewsItemRow key={`${item.marketId}:${item.url}`} item={item} showMarket={!market} name={file.markets.find((row) => row.id === item.marketId)?.name ?? item.marketId} />
+        ))}
+      </ul>
+      {!file.loading && !items.length && <p className="muted">No headlines for this filter. The feed checks at 08:00, 12:00 and 16:00 UK.</p>}
+      <p className="news-terms">Headlines are from Google News RSS for a personal feed. The link opens the publisher. Full articles are not stored.</p>
+    </section>
+  );
+}
+
+export function MarketNews(props: { marketId: string }) {
+  const file = useNews(props.marketId);
+  const items = file.items.slice(0, 5);
+  return (
+    <>
+      <h3>News</h3>
+      <p className="muted">{file.refreshedAt ? `Updated ${formatLondon(file.refreshedAt)} UK` : "No refresh yet."}</p>
+      <ul className="news-list compact">
+        {items.map((item) => (
+          <NewsItemRow key={item.url} item={item} showMarket={false} name="" />
+        ))}
+      </ul>
+      {!file.loading && !items.length && <p className="muted">No headlines for this market yet.</p>}
+    </>
+  );
+}
+
+function NewsItemRow(props: { item: NewsRow; showMarket: boolean; name: string }) {
+  const { item } = props;
+  return (
+    <li>
+      <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
+      <span>{props.showMarket ? `${props.name} · ` : ""}{item.source} · {formatLondon(item.time)}</span>
+    </li>
+  );
+}
+
+function useNews(marketId: string | null): NewsFile & { loading: boolean; error: string | null } {
+  const [file, setFile] = useState<NewsFile>({ refreshedAt: null, ig: null, markets: [], items: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const query = marketId ? `?market=${encodeURIComponent(marketId)}` : "";
+    setLoading(true);
+    fetch(`/api/news${query}`, { signal: ctrl.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`News HTTP ${res.status}`);
+        return (await res.json()) as NewsFile;
+      })
+      .then((body) => {
+        setFile(body);
+        setError(null);
+      })
+      .catch((err: Error) => {
+        if (err.name !== "AbortError") setError(err.message);
+      })
+      .finally(() => setLoading(false));
+    return () => ctrl.abort();
+  }, [marketId]);
+  return { ...file, loading, error };
+}

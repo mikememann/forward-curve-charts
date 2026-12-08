@@ -352,6 +352,21 @@ export async function readIgMarketSnapshot(epic: string): Promise<IgDaySnapshot>
   };
 }
 
+/**
+ * One read of IG's news route. The body is not stored: only the status, so a
+ * missing route can be reported without keeping whatever IG sent back.
+ */
+export async function probeIgNews(): Promise<{ status: number; note: string }> {
+  try {
+    const res = await authed("/news", "1");
+    if (res.status === 404) return { status: 404, note: "IG REST has no /news route" };
+    if (!res.ok) return { status: res.status, note: `IG /news returned HTTP ${res.status}` };
+    return { status: res.status, note: "IG /news answered, without a headline feed this app can store" };
+  } catch {
+    return { status: 0, note: "IG news probe did not complete" };
+  }
+}
+
 /** Instrument name only. This is not a price history request. */
 export async function lookupIgMarket(epic: string): Promise<{ epic: string; name: string; expiry: string | null; status: number }> {
   const res = await authed(`/markets/${encodeURIComponent(epic)}`, "3");

@@ -1,0 +1,114 @@
+import "server-only";
+import { readStoredJson, writeStoredJson } from "@/lib/barStore";
+import { feedsForShard, NEWS_SHARDS, type NewsFeed } from "@/lib/newsFeeds";
+import { dedupeNews, parseRss, sameNews, type NewsItem, type RssItem } from "@/lib/newsParse";
+import { probeIgNews } from "@/lib/ig";
+
+const KEY = (shard: number) => `news:v1:shard:${shard}`;
+const IG_AGAIN_SEC = 14 * 86_400;
+
+export interface NewsShardFile {
+  at: number;
+  items: NewsItem[];
+  ig?: { status: number; note: string; at: number };
+}
+
+export interface NewsShardResult {
+  shard: number;
+  feeds: number;
+  fetched: number;
+  items: number;
+  wrote: boolean;
+  parseMs: number;
+  subrequests: number;
+  ig: { status: number; note: string } | null;
+}
+
+export async function runNewsShard(shard: number, now = new Date()): Promise<NewsShardResult> {
+  const feeds = feedsForShard(shard);
+  const previous = await readShard(shard);
+  let subrequests = 1;
+  let parseMs = 0;
+  const fresh: NewsItem[] = [];
+  const failed = new Set<string>();
+  let fetched = 0;
+  for (const feed of feeds) {
+    subrequests += 1;
+    try {
+      const got = await fetchRss(feed);
+      parseMs += got.parseMs;
+      fetched += 1;
+      fresh.push(...assignFeed(feed, got.items));
+    } catch {
+      for (const market of feed.markets) failed.add(market.id);
+    }
+  }
+  let ig = previous.ig ?? null;
+  if (shard === 0 && (!ig || now.getTime() / 1000 - ig.at > IG_AGAIN_SEC)) {
+    subrequests += 1;
+    const probe = await probeIgNews();
+    ig = { status: probe.status, note: probe.note, at: Math.floor(now.getTime() / 1000) };
+  }
+  const carried = previous.items.filter((item) => failed.has(item.marketId));
+  const items = dedupeNews([...fresh, ...carried], Math.floor(now.getTime() / 1000));
+  const changed = !sameNews(items, previous.items) || (shard === 0 && ig?.at !== previous.ig?.at);
+  if (changed) {
+    const file: NewsShardFile = { at: Math.floor(now.getTime() / 1000), items, ...(ig ? { ig } : {}) };
+    await writeStoredJson(KEY(shard), file);
+    subrequests += 1;
+  }
+  return {
+    shard,
+    feeds: feeds.length,
+    fetched,
+    items: items.length,
+    wrote: changed,
+    parseMs,
+    subrequests,
+    ig: ig ? { status: ig.status, note: ig.note } : null,
+  };
+}
+
+export async function readNews(): Promise<{ refreshedAt: number | null; ig: { status: number; note: string } | null; items: NewsItem[] }> {
+  const files = await Promise.all(Array.from({ length: NEWS_SHARDS }, (_, shard) => readShard(shard)));
+  const items = dedupeNews(files.flatMap((file) => file.items), Math.floor(Date.now() / 1000));
+  const refreshedAt = files.reduce((max, file) => Math.max(max, file.at), 0) || null;
+  const igFile = files.find((file) => file.ig);
+  return { refreshedAt, ig: igFile?.ig ? { status: igFile.ig.status, note: igFile.ig.note } : null, items };
+}
+
+async function readShard(shard: number): Promise<NewsShardFile> {
+  const raw = await readStoredJson(KEY(shard));
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { at: 0, items: [] };
+  const file = raw as Partial<NewsShardFile>;
+  const items = Array.isArray(file.items) ? file.items.filter(isItem) : [];
+  const ig = file.ig && typeof file.ig.status === "number" && typeof file.ig.note === "string" && typeof file.ig.at === "number" ? file.ig : undefined;
+  return { at: typeof file.at === "number" ? file.at : 0, items, ...(ig ? { ig } : {}) };
+}
+
+async function fetchRss(feed: NewsFeed): Promise<{ items: RssItem[]; parseMs: number }> {
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(`${feed.query} when:14d`)}&hl=en-GB&gl=GB&ceid=GB:en`;
+  const res = await fetch(url, {
+    headers: { Accept: "application/rss+xml, application/xml, text/xml", "User-Agent": "MMCharts/1.0" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`rss ${res.status}`);
+  const xml = (await res.text()).slice(0, 80_000);
+  const started = Date.now();
+  const items = parseRss(xml);
+  return { items, parseMs: Date.now() - started };
+}
+
+function assignFeed(feed: NewsFeed, items: RssItem[]): NewsItem[] {
+  const out: NewsItem[] = [];
+  for (const market of feed.markets) {
+    for (const item of items) out.push({ marketId: market.id, ...item });
+  }
+  return out;
+}
+
+function isItem(value: unknown): value is NewsItem {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<NewsItem>;
+  return typeof item.marketId === "string" && typeof item.title === "string" && typeof item.source === "string" && typeof item.time === "number" && typeof item.url === "string" && typeof item.snippet === "string";
+}

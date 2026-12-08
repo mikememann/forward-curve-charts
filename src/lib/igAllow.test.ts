@@ -12,6 +12,7 @@ test("the IG client allows only session, watchlists, markets and prices", () => 
     ["GET", "/markets/CC.D.LCO.USS.IP"],
     ["GET", "/markets?searchTerm=feed%20wheat"],
     ["GET", "/prices/CC.D.LCC.USS.IP?resolution=DAY&max=120"],
+    ["GET", "/news"],
   ] as const) {
     assert.doesNotThrow(() => assertIgPath(call[0], call[1]));
   }
@@ -29,5 +30,7 @@ test("positions, working orders and confirms throw before any request is sent", 
   }
   await assert.rejects(() => igCall("PUT", "/session", fetchImpl), IgPathError);
   await assert.rejects(() => igCall("GET", "/accounts", fetchImpl), IgPathError);
+  await assert.rejects(() => igCall("GET", "/news/headlines", fetchImpl), IgPathError);
+  await assert.rejects(() => igCall("POST", "/news", fetchImpl), IgPathError);
   assert.equal(called, 0);
 });
