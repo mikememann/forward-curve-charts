@@ -378,7 +378,7 @@ export const markets: Market[] = [
     units: "USc/bu",
     assetClass: "future",
     decimals: 2,
-    contract: { root: "ZW", venue: "CBT", months: "HKNUZ", expiryMonthOffset: 0, expiryDay: 14 },
+    contract: { root: "ZW", venue: "CBT", months: "HKNUZ", expiryMonthOffset: 0, expiryDay: 14, minDaysToExpiry: 12 },
     continuous: "ZW=F",
     alsoIn: "LSEG · Main",
     exactness: "exact",

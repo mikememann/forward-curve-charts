@@ -206,8 +206,12 @@ export async function writeChartReady(marketId: string, ticker: string, rows?: n
   else if (years < 9 && first) {
     warnings.push(`This daily history starts ${new Date(first * 1000).toISOString().slice(0, 10)} (${years.toFixed(1)} years). A full file is about 10 years where the source has it.`);
   }
-  const closeOnly = compact.every((row) => row[1] === row[2] && row[2] === row[3] && row[3] === row[4]);
-  if (closeOnly) warnings.push(CLOSE_ONLY_NOTE);
+  let flat = 0;
+  for (const row of compact) if (row[1] === row[2] && row[2] === row[3] && row[3] === row[4]) flat += 1;
+  if (flat === compact.length) warnings.push(CLOSE_ONLY_NOTE);
+  else if (flat > compact.length * 0.5) {
+    warnings.push(`${flat} of ${compact.length} daily bars are a close with no range. Averages on this file are not the same as a series that has a real high and low.`);
+  }
   let iceContracts: { marketId: number; strip: string; label: string; nearExpiry?: boolean }[] | undefined;
   if (market?.sourceKind === "euronext" && (market.seriesId === "EBM" || market.seriesId === "EMA" || market.seriesId === "ECO")) {
     try {

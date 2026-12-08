@@ -1,4 +1,5 @@
 import "server-only";
+import { sanitiseBar } from "@/lib/bars";
 import { DataError } from "@/lib/errors";
 import type { Bar } from "@/lib/types";
 
@@ -80,14 +81,14 @@ export function parseYahooChart(symbol: string, body: unknown): YahooChart {
       if (open == null || high == null || low == null || close == null) continue;
       if (![open, high, low, close].every((n) => typeof n === "number" && Number.isFinite(n))) continue;
       const volume = q.volume?.[i];
-      bars.push({
+      bars.push(sanitiseBar({
         time: ts[i],
         open,
         high,
         low,
         close,
         volume: typeof volume === "number" && Number.isFinite(volume) ? volume : 0,
-      });
+      }));
     }
   }
   bars.sort((a, b) => a.time - b.time);

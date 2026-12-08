@@ -7,8 +7,8 @@ import { bucketBars } from "@/lib/bucket";
 import { HISTORY_BARS_1D, HISTORY_BARS_1W, seriesIsCloseOnly, CLOSE_ONLY_NOTE } from "@/lib/history";
 import { onCloudflare } from "@/lib/barStore";
 import { buildDailyHistory } from "@/lib/longHistory";
-import { resolveContract } from "@/lib/contracts";
 import { rollLabel } from "@/lib/igEpic";
+import { sanitiseBars } from "@/lib/bars";
 import { currentAllowance, igConfigured } from "@/lib/ig";
 import { loadRolledIgBars } from "@/lib/igSeries";
 import { loadIceSeries } from "@/lib/ice";
@@ -162,16 +162,8 @@ export async function loadOhlc(opts: {
     try {
       return await loadIceOhlc(market, timeframe, want, opts.strip ?? null);
     } catch (e) {
-      if (!market.iceFallback) throw e instanceof DataError ? e : new DataError(e instanceof Error ? e.message : "ICE request failed", market.id);
       const message = e instanceof Error ? e.message : "ICE request failed";
-      const standIn = fallbackView(market);
-      const body = await loadOhlc({ ticker: standIn.ticker, timeframe, bars: want, market: standIn, source: "free" });
-      body.warnings = [`ICE charting did not load (${message}). These endpoints are undocumented and may have changed. Showing the old stand-in.`, ...body.warnings];
-      body.proxyNote = standIn.proxyNote;
-      body.exactness = "proxy";
-      body.infoNote = standIn.infoNote;
-      body.units = standIn.units;
-      return body;
+      throw new DataError(`${market.name} did not load (${message}). Another market is not substituted.`, market.id);
     }
   }
   if (market?.requiresEnv && !process.env[market.requiresEnv]) {
@@ -281,47 +273,6 @@ async function loadIceOhlc(market: MarketView, timeframe: Timeframe, want: numbe
   return body;
 }
 
-function fallbackView(market: MarketView): MarketView {
-  const fb = market.iceFallback;
-  if (!fb) return market;
-  if (fb.kind === "yahoo") {
-    const contract = resolveContract(fb.contract);
-    return {
-      ...market,
-      sourceKind: "yahoo",
-      ice: null,
-      iceFallback: null,
-      units: fb.units,
-      ticker: contract.ticker,
-      contractTicker: contract.ticker,
-      contractLabel: contract.label,
-      contract,
-      continuous: null,
-      proxyNote: fb.note,
-      infoNote: fb.note,
-      exactness: "proxy",
-      licence: "Yahoo terms: free to view, personal use, no redistribution",
-      attribution: "Yahoo Finance",
-    };
-  }
-  return {
-    ...market,
-    sourceKind: "fred",
-    ice: null,
-    iceFallback: null,
-    units: fb.units,
-    ticker: fb.seriesId,
-    seriesId: fb.seriesId,
-    nativeFrequency: fb.nativeFrequency,
-    proxyNote: fb.note,
-    infoNote: fb.note,
-    exactness: "proxy",
-    licence: "Public domain (FRED / source agency)",
-    attribution: "FRED, IMF primary commodity prices",
-    delayNote: "Monthly IMF average.",
-  };
-}
-
 const IG_POINTS_NOTE = "IG price (IG points). This is how the spread-bet market is quoted. It is not a conversion of the free-data chart, and the two are not stitched together.";
 
 /** Explicit IG daily history. Weekly bars are aggregated from those daily OHLC prints. */
@@ -399,12 +350,13 @@ function pack(
     contractLabel?: string | null;
   },
 ): OhlcResponse {
-  const clientEnrich = rawBars.length > SERVER_ENRICH_LIMIT;
-  const bars: EnrichedBar[] = clientEnrich ? (rawBars as EnrichedBar[]) : enrich(rawBars, { closeOnly: seriesIsCloseOnly(rawBars) });
+  const clean = sanitiseBars(rawBars);
+  const clientEnrich = clean.length > SERVER_ENRICH_LIMIT;
+  const bars: EnrichedBar[] = clientEnrich ? (clean as EnrichedBar[]) : enrich(clean, { closeOnly: seriesIsCloseOnly(clean) });
   if (seriesIsCloseOnly(bars) && !ctx.warnings.includes(CLOSE_ONLY_NOTE)) ctx.warnings.push(CLOSE_ONLY_NOTE);
   const last = bars[bars.length - 1];
   const lastBarUnix = last?.time ?? null;
-  const stale = Boolean(ctx.priceSource !== "ig" && ctx.market?.hideStale && isStaleQuote(lastBarUnix));
+  const stale = ctx.priceSource !== "ig" && isStaleQuote(lastBarUnix);
   const now = Date.now();
   const quoteStamp = ctx.quoteTime;
   const metaFresh = quoteStamp != null && lastBarUnix != null && lastBarUnix - quoteStamp < 5 * 86_400;
@@ -414,9 +366,8 @@ function pack(
   let lastPrice: number | null = (metaFresh ? meta.regularMarketPrice : null) ?? last?.close ?? null;
   let staleReason: string | null = null;
   if (stale) {
-    lastPrice = null;
     staleReason = lastBarUnix
-      ? `No fresh quote. Last bar ${formatLondon(lastBarUnix, "date")}. That close is not shown as a current price.`
+      ? `Last bar ${formatLondon(lastBarUnix, "date")} is behind the latest session. The close is still shown, and it is not a current price.`
       : "No fresh quote.";
   }
   const asset = ctx.market?.assetClass ?? (meta.instrumentType === "FUTURE" ? "future" : meta.instrumentType === "CURRENCY" ? "fx" : null);

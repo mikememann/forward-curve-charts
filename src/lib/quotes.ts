@@ -1,7 +1,6 @@
 import "server-only";
 import { DataError } from "@/lib/errors";
 import { quote as iceFrontQuote } from "@/lib/ice";
-import { resolveContract } from "@/lib/contracts";
 import { loadEuronextContinuous } from "@/lib/euronext";
 import { loadExtra } from "@/lib/extraSeries";
 import { readOhlcMeta, readOhlcYear } from "@/lib/ohlcDb";
@@ -9,11 +8,11 @@ import { seriesId } from "@/lib/ohlcStore";
 import { loadSplice } from "@/lib/spliceSeries";
 import { loadExternal } from "@/lib/sources";
 import { bucketBars } from "@/lib/bucket";
-import { previousFromChange } from "@/lib/format";
 import { delayNoteFor, presentMarkets, type MarketView } from "@/lib/marketModel";
 import { formatLondon, fxSessionReference, isStaleQuote } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 import { readStoredRaw, writeStoredRaw } from "@/lib/barStore";
+import { keepLastGood } from "@/lib/quoteKeep";
 import { yahooChart, YahooError } from "@/lib/yahoo";
 
 export const QUOTE_SNAPSHOT = "quotes:v1";
@@ -110,16 +109,7 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
       return await iceQuote(view);
     } catch (e) {
       const message = e instanceof Error ? e.message : "ICE request failed";
-      if (!view.iceFallback) return blank(view, `ICE charting did not load (${message}). These endpoints are undocumented and may have changed. No stand-in is substituted.`);
-      const standIn = iceFallbackView(view);
-      const quote = await buildQuote(standIn.ticker, standIn);
-      quote.proxy = true;
-      quote.proxyNote = standIn.proxyNote;
-      quote.exactness = "proxy";
-      quote.error = null;
-      quote.changeBasis = quote.changeBasis ? `${quote.changeBasis} · stand-in` : "stand-in";
-      if (!quote.last) quote.error = `ICE did not load (${message}).`;
-      return quote;
+      return blank(view, `ICE did not load (${message}). Another market is not substituted.`);
     }
   }
   if ((view.sourceKind === "euronext" || view.id === "whprem" || view.id === "palm-bursa") && view.ticker) {
@@ -222,7 +212,7 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
   const metaTime = chart.meta.regularMarketTime;
   const metaFresh = metaTime != null && lastBar != null && lastBar.time - metaTime < 5 * 86_400;
   const asOfUnix = (metaFresh ? metaTime : lastBar?.time) ?? metaTime ?? null;
-  const stale = view.hideStale && isStaleQuote(lastBar?.time ?? asOfUnix);
+  const stale = isStaleQuote(lastBar?.time ?? asOfUnix);
   const currency = view.pence ? "GBp" : chart.meta.currency;
   const base = shell(view, "Yahoo Finance");
   base.ticker = ticker;
@@ -233,14 +223,7 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
   base.lastUpdatedLabel = lastBar ? formatLondon(lastBar.time, "date") : null;
   base.stale = stale;
   base.delayNote = view.delayNote ?? delayNoteFor(view.assetClass, view.fxClose22);
-  if (stale) {
-    base.last = null;
-    base.change = null;
-    base.changePct = null;
-    base.changeBasis = null;
-    return base;
-  }
-  const last = (metaFresh ? chart.meta.regularMarketPrice : null) ?? lastBar?.close ?? chart.meta.regularMarketPrice ?? null;
+  const last = lastBar?.close ?? chart.meta.regularMarketPrice ?? null;
   if (view.fxClose22) {
     const ref = fxSessionReference(bars.map((b) => ({ time: b.time, close: b.close })));
     base.last = last;
@@ -256,12 +239,8 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     }
     return base;
   }
-  let prev: number | null = null;
-  if (last != null && chart.meta.regularMarketChangePercent != null) {
-    prev = previousFromChange(last, chart.meta.regularMarketChangePercent);
-  }
+  let prev: number | null = bars.length >= 2 ? bars[bars.length - 2].close : null;
   if (prev == null && chart.meta.previousClose != null) prev = chart.meta.previousClose;
-  if (prev == null && bars.length >= 2) prev = bars[bars.length - 2].close;
   base.last = last;
   if (last != null && prev != null && prev !== 0) {
     base.change = last - prev;
@@ -323,59 +302,27 @@ async function iceQuote(view: MarketView): Promise<Quote> {
   return base;
 }
 
-function iceFallbackView(view: MarketView): MarketView {
-  const fb = view.iceFallback;
-  if (!fb) return view;
-  if (fb.kind === "yahoo") {
-    const contract = resolveContract(fb.contract);
-    return {
-      ...view,
-      sourceKind: "yahoo",
-      ice: null,
-      iceFallback: null,
-      units: fb.units,
-      ticker: contract.ticker,
-      contractTicker: contract.ticker,
-      contractLabel: contract.label,
-      contract,
-      continuous: null,
-      proxyNote: fb.note,
-      infoNote: fb.note,
-      exactness: "proxy",
-    };
-  }
-  return {
-    ...view,
-    sourceKind: "fred",
-    ice: null,
-    iceFallback: null,
-    units: fb.units,
-    ticker: fb.seriesId,
-    seriesId: fb.seriesId,
-    nativeFrequency: fb.nativeFrequency,
-    proxyNote: fb.note,
-    infoNote: fb.note,
-    exactness: "proxy",
-    delayNote: "Monthly IMF average.",
-  };
-}
-
 /** One symbol per call. The watchlist reads the stored snapshot instead of calling Yahoo itself. */
 export async function refreshQuoteSnapshot(step: number): Promise<{ step: number; id: string; stored: number; total: number }> {
   const views = presentMarkets();
   const index = ((step % views.length) + views.length) % views.length;
   const view = views[index];
-  const quote = await quoteForView(view);
+  const fresh = await quoteForView(view);
   const previous = await readStoredRaw(QUOTE_SNAPSHOT);
   let quotes: Quote[] = [];
+  let prior: Quote | undefined;
   if (previous && previous.startsWith("{")) {
     try {
       const parsed = JSON.parse(previous) as { quotes?: Quote[] };
-      if (Array.isArray(parsed.quotes)) quotes = parsed.quotes.filter((row) => row.id !== quote.id);
+      if (Array.isArray(parsed.quotes)) {
+        prior = parsed.quotes.find((row) => row.id === fresh.id);
+        quotes = parsed.quotes.filter((row) => row.id !== fresh.id);
+      }
     } catch {
       quotes = [];
     }
   }
+  const quote = keepLastGood(fresh, prior);
   quotes.push(quote);
   const body = {
     source: "Yahoo Finance",

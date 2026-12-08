@@ -128,6 +128,9 @@ export function ChartWorkspace() {
       if (prefs?.show) base.panes[0].show = { ...DEFAULT_TOGGLES, ...prefs.show };
       if (url.get("view") === "curve") base.panes[0].view = "curve";
       if (picked?.preferContinuous) base.panes[0].seriesMode = "continuous";
+      if ((picked?.dailyOnly || picked?.sourceKind === "euronext") && (base.panes[0].timeframe === "15m" || base.panes[0].timeframe === "1h")) {
+        base.panes[0].timeframe = "1d";
+      }
       if (strip) base.panes[0].strip = strip;
       setDesk(base);
     }
@@ -275,7 +278,11 @@ export function ChartWorkspace() {
     updateActive((p) => ({
       marketId: id,
       seriesMode: m?.preferContinuous ? "continuous" : "contract",
-      timeframe: m?.intradayOnly && (p.timeframe === "1d" || p.timeframe === "1w") ? "1h" : p.timeframe,
+      timeframe: m?.intradayOnly && (p.timeframe === "1d" || p.timeframe === "1w")
+        ? "1h"
+        : (m?.dailyOnly || m?.sourceKind === "euronext") && (p.timeframe === "15m" || p.timeframe === "1h")
+          ? "1d"
+          : p.timeframe,
       view: p.view === "curve" && m && !m.curveId ? "chart" : p.view,
       strip: "front",
       source: "auto",
@@ -297,7 +304,14 @@ export function ChartWorkspace() {
   const monthLabel = showingThis && payload?.contractLabel
     ? payload.contractLabel
     : seriesMode === "contract" ? viewModel?.contractLabel : null;
-  const headerPrice = unavailable ? null : quote?.stale || payload?.stale ? null : quote?.last ?? (showingThis ? payload?.lastPrice ?? null : null);
+  const chartBar = showingThis ? payload?.bars[payload.bars.length - 1] ?? null : null;
+  const prevBar = showingThis && payload && payload.bars.length >= 2 ? payload.bars[payload.bars.length - 2] : null;
+  const headerPrice = unavailable ? null : chartBar?.close ?? payload?.lastPrice ?? (quote?.last ?? null);
+  const headerChange = chartBar && prevBar ? chartBar.close - prevBar.close : quote?.change ?? null;
+  const headerChangePct = chartBar && prevBar && prevBar.close !== 0 ? (headerChange! / Math.abs(prevBar.close)) * 100 : quote?.changePct ?? null;
+  const headerUnit = showingThis && payload?.units ? payload.units : viewModel?.units ?? "";
+  const headerSource = showingThis && payload?.source ? payload.source : quote?.sourceName ?? "";
+  const headerDecimals = payload?.priceSource === "ig" ? 1 : quote?.decimals ?? decimals;
   const trade = drawings.find((d): d is TradeDrawing => d.type === "trade");
   const notices = useMemo(() => buildNotices({
     infoNote: showingThis && payload?.infoNote ? payload.infoNote : viewModel?.infoNote,
@@ -363,8 +377,9 @@ export function ChartWorkspace() {
             </h1>
             <p className="ticker-line">
               <span className="mono">{ticker}</span>
-              {showingThis && payload?.units ? ` · ${payload.units}` : viewModel?.units ? ` · ${viewModel.units}` : ""}
-              {viewModel?.pence ? " · pence, not pounds" : ""}
+              {headerUnit ? ` · ${headerUnit}` : ""}
+              {headerSource ? ` · ${headerSource}` : ""}
+              {viewModel?.pence && payload?.priceSource !== "ig" ? " · pence, not pounds" : ""}
             </p>
           </div>
           {showNotes && chrome.notes && (
@@ -374,16 +389,16 @@ export function ChartWorkspace() {
               onToggle={() => noteState.setOpen((open) => !open)}
             />
           )}
-          <div className={`price-block ${quote && (quote.change ?? 0) < 0 ? "down" : ""} ${quote && (quote.change ?? 0) > 0 ? "up" : ""}`}>
-            <strong>{headerPrice == null ? "n/a" : formatPrice(headerPrice, quote?.decimals ?? decimals)}</strong>
+          <div className={`price-block ${(headerChange ?? 0) < 0 ? "down" : ""} ${(headerChange ?? 0) > 0 ? "up" : ""}`}>
+            <strong>{headerPrice == null ? "n/a" : formatPrice(headerPrice, headerDecimals)}</strong>
             <span>
-              {quote?.stale || payload?.stale
-                ? `last updated ${quote?.lastUpdatedLabel ?? (payload?.lastBarUnix ? formatLondon(payload.lastBarUnix, "date") : "")}`
-                : quote
-                  ? `${formatChange(quote.change, quote.decimals)}  ${formatPct(quote.changePct)}`
+              {payload?.stale || quote?.stale
+                ? `stale · ${payload?.lastBarUnix ? formatLondon(payload.lastBarUnix, "date") : quote?.lastUpdatedLabel ?? ""}`
+                : headerChange != null
+                  ? `${formatChange(headerChange, headerDecimals)}  ${formatPct(headerChangePct)}`
                   : ""}
             </span>
-            <em>{quote?.changeBasis === "22:00 UK" ? "vs 22:00 UK" : quote?.changeBasis === "previous close" ? "vs previous close" : ""}</em>
+            <em>{showingThis && payload ? (timeframe === "1d" || timeframe === "1w" ? "vs previous session" : "vs previous bar") : quote?.changeBasis === "22:00 UK" ? "vs 22:00 UK" : ""}</em>
           </div>
         </header>
 

@@ -10,7 +10,7 @@ const PriceChart = dynamic(() => import("@/components/PriceChart").then((m) => m
 import { HISTORY_BARS_1D, HISTORY_BARS_1W } from "@/lib/history";
 import type { PaneSettings } from "@/lib/layout";
 import { fetchCurve, fetchOhlc } from "@/lib/clientCache";
-import { drawingStorageKey, sanitizeDrawings, type Drawing } from "@/lib/drawings";
+import { drawingMarketKey, drawingStorageKey, drawingsFit, parseDrawingFile, sanitizeDrawings, type Drawing, type DrawingFile } from "@/lib/drawings";
 import { formatAge, formatLondon } from "@/lib/time";
 import { formatPrice } from "@/lib/format";
 import type { MarketView } from "@/lib/marketModel";
@@ -90,27 +90,51 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
     : "";
   const seriesKey = spread ? `formula:${spread.formula}` : ticker ? `${settings.marketId}~${ticker}` : "";
 
+  const chartUnit = payload?.units ?? null;
+  const chartSource = payload?.source ?? null;
   useEffect(() => {
-    if (!seriesKey) {
+    if (!settings.marketId) {
       setDrawings([]);
       return;
     }
     props.onSelect(null);
     try {
-      const key = drawingStorageKey(props.paneId, seriesKey);
-      let raw = localStorage.getItem(key);
-      if (!raw && props.paneId === "0" && ticker) raw = localStorage.getItem(`mm-charts:drawings:v1:${ticker}`);
-      const parsed = sanitizeDrawings(raw ? JSON.parse(raw) : []);
-      setDrawings(parsed);
-      if (raw && !localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(parsed));
+      const key = drawingMarketKey(props.paneId, settings.marketId);
+      let file = parseDrawingFile(localStorage.getItem(key));
+      if (!file && seriesKey) {
+        const legacy = localStorage.getItem(drawingStorageKey(props.paneId, seriesKey))
+          ?? (props.paneId === "0" && ticker ? localStorage.getItem(`mm-charts:drawings:v1:${ticker}`) : null);
+        const drawings = sanitizeDrawings(legacy ? JSON.parse(legacy) : []);
+        if (drawings.length) {
+          file = { unit: null, source: null, seriesKey, drawings };
+          localStorage.setItem(key, JSON.stringify(file));
+        }
+      }
+      if (!file) {
+        setDrawings([]);
+        return;
+      }
+      if (file.unit == null && chartUnit) {
+        file = { ...file, unit: chartUnit, source: chartSource };
+        localStorage.setItem(key, JSON.stringify(file));
+      }
+      setDrawings(drawingsFit(file, chartUnit, chartSource) ? file.drawings : []);
     } catch {
       setDrawings([]);
     }
-  }, [seriesKey, props.paneId]);
+  }, [seriesKey, settings.marketId, props.paneId, ticker, chartUnit, chartSource]);
 
   function commitDrawings(next: Drawing[]) {
     setDrawings(next);
-    if (seriesKey) localStorage.setItem(drawingStorageKey(props.paneId, seriesKey), JSON.stringify(next));
+    if (!settings.marketId) return;
+    const prev = parseDrawingFile(localStorage.getItem(drawingMarketKey(props.paneId, settings.marketId)));
+    const file: DrawingFile = {
+      unit: chartUnit ?? prev?.unit ?? null,
+      source: chartSource ?? prev?.source ?? null,
+      seriesKey,
+      drawings: next,
+    };
+    localStorage.setItem(drawingMarketKey(props.paneId, settings.marketId), JSON.stringify(file));
   }
 
   useEffect(() => {
