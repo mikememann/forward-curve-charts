@@ -11,6 +11,7 @@ import { buildNotices } from "@/lib/notices";
 import { ChartPane, type PaneHandle, type PaneSnapshot } from "@/components/ChartPane";
 import { allCurves, presentMarkets, type MarketView } from "@/lib/marketModel";
 import { fetchCurve, readApiJson } from "@/lib/clientCache";
+import { CHROME_KEY, drawOpen, emptyChrome, parseChrome, setLayoutDraw, setPaneDraw, type ChromePrefs } from "@/lib/chrome";
 import { decodeLayout, encodeLayout, setLayoutCount, singleLayout, type DeskLayout, type LayoutCount, type PaneSettings } from "@/lib/layout";
 import { newId, riskReward, type Drawing, type TradeDrawing } from "@/lib/drawings";
 import { formatChange, formatPct, formatPrice } from "@/lib/format";
@@ -49,11 +50,14 @@ export function ChartWorkspace() {
   const [rangeSync, setRangeSync] = useState<{ from: number; to: number; source: number } | null>(null);
   const [timeSync, setTimeSync] = useState<{ time: number | null; source: number } | null>(null);
   const [menu, setMenu] = useState(false);
+  const [chrome, setChrome] = useState<ChromePrefs>(emptyChrome);
   const [navOpen, setNavOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const listed = useMemo(() => (hydrated ? presentMarkets() : []), [hydrated]);
   const layoutShown: LayoutCount = narrow ? 1 : desk.layout;
   const active = Math.min(desk.active, Math.max(0, desk.panes.length - 1));
+  const paneSlots = narrow ? [active] : Array.from({ length: Math.min(desk.layout, desk.panes.length) }, (_, i) => i);
+  const drawAllOpen = paneSlots.every((index) => drawOpen(chrome, layoutShown, String(index)));
   activeRef.current = active;
   const pane = desk.panes[active] ?? desk.panes[0];
   const marketId = pane.marketId;
@@ -92,6 +96,10 @@ export function ChartWorkspace() {
   const setSeriesMode = (mode: SeriesMode) => updateActive({ seriesMode: mode });
   const setView = (next: "chart" | "curve") => updateActive({ view: next });
   const setRange = (preset: RangePreset) => updateActive((p) => ({ range: preset, timeframe: timeframeForRange(p.timeframe), view: "chart" }));
+  const saveChrome = (next: ChromePrefs) => {
+    setChrome(next);
+    localStorage.setItem(CHROME_KEY, JSON.stringify(next));
+  };
 
   useEffect(() => {
     const prefs = readJson<Prefs>("mm-charts:prefs:v1");
@@ -121,6 +129,7 @@ export function ChartWorkspace() {
       if (strip) base.panes[0].strip = strip;
       setDesk(base);
     }
+    setChrome(parseChrome(localStorage.getItem(CHROME_KEY)));
     setHydrated(true);
     // Keep this in step with the mobile rules in globals.css.
     const mq = window.matchMedia("(max-width: 960px)");
@@ -363,7 +372,7 @@ export function ChartWorkspace() {
               {viewModel?.pence ? " · pence, not pounds" : ""}
             </p>
           </div>
-          {showNotes && (
+          {showNotes && chrome.notes && (
             <NotesChip
               count={notices.length}
               open={noteState.open}
@@ -469,6 +478,20 @@ export function ChartWorkspace() {
               </div>
             )}
           </div>
+          <button
+            className={`toggle ${drawAllOpen ? "on" : ""}`}
+            type="button"
+            aria-pressed={drawAllOpen}
+            title={drawAllOpen ? "Hide drawing tools on every chart" : "Show drawing tools on every chart"}
+            onClick={() => saveChrome(setLayoutDraw(chrome, layoutShown, !drawAllOpen))}
+          >Draw tools</button>
+          <button
+            className={`toggle ${chrome.notes ? "on" : ""}`}
+            type="button"
+            aria-pressed={chrome.notes}
+            title={chrome.notes ? "Hide source notes" : "Show source notes"}
+            onClick={() => saveChrome({ ...chrome, notes: !chrome.notes })}
+          >ⓘ</button>
           <button type="button" onClick={() => {
             if (!payload) return;
             const dir = trade?.direction ?? "context";
@@ -521,7 +544,7 @@ export function ChartWorkspace() {
 
         {(layoutShown > 1 || view === "chart") && (
           <>
-            {layoutShown === 1 && (
+            {layoutShown === 1 && chrome.notes && (
               <>
                 <NotesPanel
                   notices={notices}
@@ -558,10 +581,10 @@ export function ChartWorkspace() {
                       {payload.currency ? ` · ${payload.currency}` : ""}
                     </p>
                   )}
-                  {status && <p className="source-line hint">{status}</p>}
                 </div>
               </>
             )}
+            {layoutShown === 1 && status && <p className="source-line hint">{status}</p>}
             {layoutShown === 1 && showingThis && bar && (
               <div className="legend-strip">
                 <span>O {fmt(bar.open, decimals)}</span>
@@ -588,6 +611,12 @@ export function ChartWorkspace() {
                     settings={desk.panes[index]}
                     paneId={String(index)}
                     solo={layoutShown === 1}
+                    toolsOpen={drawOpen(chrome, layoutShown, String(index))}
+                    onToggleTools={() => {
+                      const id = String(index);
+                      saveChrome(setPaneDraw(chrome, layoutShown, id, !drawOpen(chrome, layoutShown, id)));
+                    }}
+                    notesOpen={chrome.notes}
                     active={index === desk.active}
                     compare={compare}
                     listed={listed}
