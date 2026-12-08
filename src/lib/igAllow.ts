@@ -23,7 +23,8 @@ export function assertIgPath(method: string, path: string): void {
   const watchlists = verb === "GET" && (pathname === "/watchlists" || /^\/watchlists\/[^/]+$/.test(pathname));
   const market = verb === "GET" && (pathname === "/markets" || /^\/markets\/[^/]+$/.test(pathname));
   const prices = verb === "GET" && /^\/prices\/[^/]+$/.test(pathname);
-  if (session || watchlists || market || prices) return;
+  const news = verb === "GET" && pathname === "/news";
+  if (session || watchlists || market || prices || news) return;
   throw new IgPathError(`IG access is read-only. ${verb} ${pathname} is not on the allowlist.`);
 }
 
