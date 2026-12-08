@@ -87,9 +87,16 @@ export function resolveContract(spec: ContractSpec, now = new Date()): ContractI
   return chosen;
 }
 
-/** Curve list: every listed month from the previous calendar month, no roll filter. */
+/** Curve list: listed months that have not expired. The first point is the front month. */
 export function curveContractList(spec: ContractSpec, count: number, now = new Date()): ContractInfo[] {
   const bare: ContractSpec = { ...spec, minDaysToExpiry: 0 };
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-  return enumerateContracts(bare, start, count);
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const alive = enumerateContracts(bare, start, count + 18).filter((contract) => daysBetween(today, contract.expiry) >= 0);
+  return alive.slice(0, count);
 }

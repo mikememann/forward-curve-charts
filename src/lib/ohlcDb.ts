@@ -231,7 +231,12 @@ export async function writeChartReady(marketId: string, ticker: string, rows?: n
   for (const row of compact) if (row[1] === row[2] && row[2] === row[3] && row[3] === row[4]) flat += 1;
   if (flat === compact.length) warnings.push(CLOSE_ONLY_NOTE);
   else if (flat > compact.length * 0.5) {
-    warnings.push(`${flat} of ${compact.length} daily bars are a close with no range. Averages on this file are not the same as a series that has a real high and low.`);
+    const ranged = compact.length - flat;
+    warnings.push(
+      ranged >= 200
+        ? `${flat} of ${compact.length} daily bars are a close with no range. Moving averages skip those bars.`
+        : `${flat} of ${compact.length} daily bars are a close with no range. Only ${ranged} have a high and low, so the 200-day average still includes the flat closes. The continuous series is the one with a real range.`,
+    );
   }
   let iceContracts: { marketId: number; strip: string; label: string; nearExpiry?: boolean }[] | undefined;
   if (market?.sourceKind === "euronext" && (market.seriesId === "EBM" || market.seriesId === "EMA" || market.seriesId === "ECO")) {

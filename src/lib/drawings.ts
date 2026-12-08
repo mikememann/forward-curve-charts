@@ -186,24 +186,32 @@ export function fibLevels(a: number, b: number): { ratio: number; price: number 
   return FIB_RATIOS.map((ratio) => ({ ratio, price: b + ratio * (a - b) }));
 }
 
-export function riskReward(t: Pick<TradeDrawing, "entryLow" | "entryHigh" | "stop" | "t1" | "t2">): {
+export function riskReward(t: Pick<TradeDrawing, "entryLow" | "entryHigh" | "stop" | "t1" | "t2"> & { direction?: TradeDrawing["direction"] }): {
   mid: number;
   risk: number;
   rr1: number | null;
   rr2: number | null;
   stopAtr: number | null;
+  directionError: string | null;
 } | null {
   if (t.entryLow == null || t.entryHigh == null || t.stop == null) return null;
   if (![t.entryLow, t.entryHigh, t.stop].every((n) => Number.isFinite(n))) return null;
   const mid = (t.entryLow + t.entryHigh) / 2;
   const risk = Math.abs(t.stop - mid);
   if (risk === 0) return null;
+  const directionError = t.direction === "long" && t.stop >= mid
+    ? "A long stop has to sit below the entry."
+    : t.direction === "short" && t.stop <= mid
+      ? "A short stop has to sit above the entry."
+      : null;
+  if (directionError) return { mid, risk, rr1: null, rr2: null, stopAtr: null, directionError };
   return {
     mid,
     risk,
     rr1: t.t1 == null || !Number.isFinite(t.t1) ? null : Math.abs(t.t1 - mid) / risk,
     rr2: t.t2 == null || !Number.isFinite(t.t2) ? null : Math.abs(t.t2 - mid) / risk,
     stopAtr: null,
+    directionError: null,
   };
 }
 

@@ -1,5 +1,6 @@
 export type Ast =
   | { op: "id"; name: string }
+  | { op: "num"; value: number }
   | { op: "+" | "-" | "*" | "/"; left: Ast; right: Ast };
 
 const OPS = new Set(["+", "-", "*", "/"]);
@@ -37,6 +38,8 @@ export function parseFormula(input: string): Ast {
       return inner;
     }
     if (OPS.has(tok)) throw new Error(`Operator '${tok}' is not between two series. Write 'brent - wti'.`);
+    const num = tok.replace(",", ".");
+    if (/^-?\d+(\.\d+)?$/.test(num)) return { op: "num", value: Number(num) };
     if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(tok)) throw new Error(`'${tok}' is not a series id`);
     return { op: "id", name: tok };
   };
@@ -47,10 +50,12 @@ export function parseFormula(input: string): Ast {
 
 export function formulaIds(ast: Ast): string[] {
   if (ast.op === "id") return [ast.name];
+  if (ast.op === "num") return [];
   return [...formulaIds(ast.left), ...formulaIds(ast.right)];
 }
 
 export function evalFormula(ast: Ast, values: Record<string, number>): number | null {
+  if (ast.op === "num") return ast.value;
   if (ast.op === "id") {
     const v = values[ast.name];
     return Number.isFinite(v) ? v : null;

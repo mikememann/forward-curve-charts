@@ -1,6 +1,7 @@
 import "server-only";
 import { bucket } from "@/lib/aggregate";
 import { onCloudflare, readStoredJson, writeStoredJson } from "@/lib/barStore";
+import { discontinuedOn } from "@/lib/discontinued";
 import { DataError } from "@/lib/errors";
 import {
   CLOSE_ONLY_NOTE,
@@ -122,10 +123,13 @@ export async function buildDailyHistory(opts: {
     if (stored.bars.length) return serveStored(opts, stored.bars, stored.meta?.source ?? "Stored", stored.meta?.contract ?? null);
     const pre = await readPrebuilt(market.id, opts.ticker, opts.strip || "front");
     if (pre) return servePrebuilt(opts, pre);
+    const ended = discontinuedOn(market.id);
     throw new DataError(
       market.id === "palm-bursa"
         ? "History starts 8 Dec 2026."
-        : `${market.name} daily history is filled by the hourly job and is not stored yet. This request does not download a full history.`,
+        : ended
+          ? `${market.name} is discontinued. Last published ${ended}.`
+          : `${market.name} daily history is filled by the hourly job and is not stored yet. This request does not download a full history.`,
       opts.ticker,
     );
   }

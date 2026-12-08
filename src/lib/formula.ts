@@ -11,12 +11,13 @@ import type { OhlcResponse, Timeframe } from "@/lib/types";
 export async function loadFormula(formula: string, timeframe: Timeframe, bars?: number): Promise<OhlcResponse> {
   const ast = parseFormula(formula);
   const ids = [...new Set(formulaIds(ast))];
-  if (ids.length < 2) throw new DataError("A formula needs at least two series. Example: brent - wti");
+  if (!ids.length) throw new DataError("A formula needs a series. Example: brent - wti, or brent / 2");
   if (ids.length > 6) throw new DataError("A formula can use at most six series");
   const legs = await Promise.all(ids.map(async (id) => {
     const market = findMarket(id);
     if (!market) throw new DataError(`Unknown series '${id}'. Use a market id such as brent, wti or us-10y.`);
-    const payload = await loadOhlc({ ticker: market.ticker, timeframe, bars: 800, market, source: "free" });
+    const ticker = market.assetClass === "future" && market.continuous ? market.continuous : market.ticker;
+    const payload = await loadOhlc({ ticker, timeframe, bars: 800, market, source: "free" });
     return { id, payload };
   }));
   const daily = legs.every((leg) => medianGap(leg.payload.bars.map((b) => b.time)) >= 20 * 3600);
@@ -56,7 +57,7 @@ export async function loadFormula(formula: string, timeframe: Timeframe, bars?: 
     contractLabel: null,
     continuous: false,
     proxyNote: null,
-    infoNote: "Custom spread. A point is kept only when every leg has a bar on that timestamp (or that London date, for daily series). Division by zero is left out.",
+    infoNote: "Custom spread. Futures legs use the back-adjusted continuous series, so the months follow the same roll instead of two different deliveries. A point is kept only when every leg has a bar on that London date. A plain number is allowed. Division by zero is left out.",
     exactness: "proxy",
     licence: "Derived from the leg series. Each leg keeps its own licence and must not be redistributed beyond that.",
     attribution: legs.map((leg) => leg.payload.attribution || leg.payload.source).filter(Boolean).join("; "),

@@ -16,7 +16,7 @@ import {
   weeklyCloses,
   type IcePrint,
 } from "@/lib/iceBars";
-import { closeOnOrBefore, curveSpreads, trimCurve } from "@/lib/curveMath";
+import { alignCurvePoints, closeOnOrBefore, curveSpreads, trimCurve } from "@/lib/curveMath";
 import type { Bar, CurveResponse, Timeframe } from "@/lib/types";
 
 /**
@@ -406,6 +406,9 @@ export async function loadIceBoard(opts: {
     monthAgo: null,
     monthAgoTimeUnix: null,
   }));
+  const gaps = points.filter((p) => p.price == null).map((p) => `${p.contract}: no price`);
+  const aligned = alignCurvePoints(points, gaps).sort((a, b) => a.month.localeCompare(b.month));
+  const trimmed = trimCurve(aligned);
   return {
     id: opts.id,
     name: opts.name,
@@ -415,9 +418,9 @@ export async function loadIceBoard(opts: {
     delayNote: "Delayed ICE last prices. Not a settlement file and not for redistribution.",
     fetchedAt: new Date().toISOString(),
     note: opts.note,
-    points: trimCurve(points),
-    gaps: points.filter((p) => p.price == null).map((p) => `${p.contract}: no price`),
-    spreads: curveSpreads(points),
+    points: trimmed,
+    gaps,
+    spreads: curveSpreads(trimmed),
   };
 }
 
@@ -433,7 +436,8 @@ export async function loadIceCurve(opts: {
   const curveContracts = discovered.list;
   if (discovered.fromFallback) opts.note = `${opts.note} Contract months are the saved market ids because contract-data did not answer.`;
   const nowSec = Math.floor(now.getTime() / 1000);
-  const histories = await mapPool(curveContracts, 4, async (c) => {
+  const histories = await mapPool(curveContracts, 2, async (c) => {
+    if (c.lastPrice != null) return { c, bars: [] as Bar[], error: null as string | null };
     try {
       const prints = await daily(c.marketId, 1);
       return { c, bars: prints.map((p) => closeBar(p.time, p.price)), error: null as string | null };
@@ -450,23 +454,26 @@ export async function loadIceCurve(opts: {
       gaps.push(error ? `${c.label}: ${error}` : `${c.label}: no price`);
       return empty(c);
     }
-    const fresh = priceTime != null && nowSec - priceTime <= 6 * DAY;
-    if (!fresh) gaps.push(`${c.label}: last price is older than 6 days`);
+    if (priceTime == null || nowSec - priceTime > 6 * DAY) gaps.push(`${c.label}: last price is older than 6 days`);
     const week = closeOnOrBefore(bars, nowSec - 7 * DAY, 4 * DAY);
     const monthAgo = closeOnOrBefore(bars, nowSec - 30 * DAY, 7 * DAY);
     return {
       ticker: String(c.marketId),
       contract: c.label,
       month: c.monthKey,
-      price: fresh ? price : null,
-      priceTimeUnix: fresh ? priceTime : null,
+      price,
+      priceTimeUnix: priceTime,
       week: week?.close ?? null,
       weekTimeUnix: week?.time ?? null,
       monthAgo: monthAgo?.close ?? null,
       monthAgoTimeUnix: monthAgo?.time ?? null,
     };
   });
-  const trimmed = trimCurve(points);
+  const aligned = alignCurvePoints(points, gaps).sort((a, b) => a.month.localeCompare(b.month));
+  const trimmed = trimCurve(aligned);
+  if (!trimmed.some((point) => point.price != null)) {
+    opts.note = `${opts.note} No month returned a price.`;
+  }
   return {
     id: opts.id,
     name: opts.name,

@@ -58,6 +58,28 @@ export function curveSpreads(points: Pick<CurvePoint, "contract" | "price">[]): 
   return out;
 }
 
+/**
+ * A month whose last print is more than 36 hours older than the newest month
+ * is not the same session. Leave it off the curve instead of plotting it
+ * next to a fresh month.
+ */
+export function alignCurvePoints<T extends { price: number | null; priceTimeUnix: number | null; contract: string }>(
+  points: T[],
+  gaps: string[],
+): T[] {
+  let newest = 0;
+  for (const point of points) {
+    if (point.price != null && point.priceTimeUnix != null && point.priceTimeUnix > newest) newest = point.priceTimeUnix;
+  }
+  if (!newest) return points;
+  const limit = 36 * 3600;
+  return points.map((point) => {
+    if (point.price == null || point.priceTimeUnix == null || newest - point.priceTimeUnix <= limit) return point;
+    gaps.push(`${point.contract}: last print is not the same session as the newest month, so it is left off the curve`);
+    return { ...point, price: null };
+  });
+}
+
 /** Last bar at or before `targetSec`, or null if it is older than `maxGapSec`. */
 export function closeOnOrBefore(
   bars: { time: number; close: number }[],
