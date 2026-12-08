@@ -1,4 +1,4 @@
-import { allowKvWrites, onCloudflare } from "@/lib/barStore";
+import { allowKvWrites, kvBudgetBlocks, onCloudflare } from "@/lib/barStore";
 import { cronShouldRun } from "@/lib/cachePolicy";
 import { PALM_IG_EPIC } from "@/config/approvedIg";
 import { browseIgNavigation, lookupIgMarket, probeIgDaily, searchIgMarkets } from "@/lib/ig";
@@ -57,6 +57,12 @@ export async function GET(req: Request) {
       markets: markets.slice(0, 20).map((row) => ({ epic: row.epic, name: row.name, expiry: row.expiry })),
     });
   }
+  if (
+    (url.searchParams.get("index") === "1" || url.searchParams.get("repair") === "1" || url.searchParams.get("ready"))
+    && await kvBudgetBlocks()
+  ) {
+    return json({ ok: true, skipped: "kv-write-budget", cap: 700 });
+  }
   if (url.searchParams.get("index") === "1") {
     const index = await rebuildOhlcIndex();
     return json({ ok: true, index });
@@ -76,6 +82,7 @@ export async function GET(req: Request) {
     return json({ ok: true, ready: readyId, ticker, wrote });
   }
   if (kvWritesPaused()) return json({ ok: true, skipped: "kv-write-pause", until: "2026-12-05T00:00:00Z" });
+  if (await kvBudgetBlocks()) return json({ ok: true, skipped: "kv-write-budget", cap: 700 });
   const id = url.searchParams.get("id");
   const dry = url.searchParams.get("dry") === "1";
   const palmHour = !id && palmScheduledHour(new Date());
