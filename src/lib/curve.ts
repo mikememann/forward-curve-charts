@@ -1,6 +1,6 @@
 import "server-only";
 import { curveContractList } from "@/lib/contracts";
-import { closeOnOrBefore, curveSpreads, trimCurve } from "@/lib/curveMath";
+import { alignCurvePoints, closeOnOrBefore, curveSpreads, trimCurve } from "@/lib/curveMath";
 import type { CurveDef } from "@/lib/marketModel";
 import { bucketBars } from "@/lib/bucket";
 import type { CurvePoint, CurveResponse } from "@/lib/types";
@@ -49,7 +49,8 @@ export async function loadCurve(def: CurveDef, now = new Date(), page?: { offset
     };
   });
 
-  const pointsOut = more || offset > 0 ? points : trimCurve(points);
+  const aligned = alignCurvePoints(points, gaps).sort((a, b) => a.month.localeCompare(b.month));
+  const pointsOut = more || offset > 0 ? aligned : trimCurve(aligned);
   return {
     id: def.id,
     name: def.name,

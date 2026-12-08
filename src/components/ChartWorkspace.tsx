@@ -127,7 +127,7 @@ export function ChartWorkspace() {
       if (prefs?.logScale) base.panes[0].logScale = true;
       if (prefs?.show) base.panes[0].show = { ...DEFAULT_TOGGLES, ...prefs.show };
       if (url.get("view") === "curve") base.panes[0].view = "curve";
-      if (picked?.preferContinuous) base.panes[0].seriesMode = "continuous";
+      if (picked?.preferContinuous || picked?.id === "brent") base.panes[0].seriesMode = "continuous";
       if ((picked?.dailyOnly || picked?.sourceKind === "euronext") && (base.panes[0].timeframe === "15m" || base.panes[0].timeframe === "1h")) {
         base.panes[0].timeframe = "1d";
       }
@@ -286,7 +286,7 @@ export function ChartWorkspace() {
     setCurvePick(null);
     updateActive((p) => ({
       marketId: id,
-      seriesMode: m?.preferContinuous ? "continuous" : "contract",
+      seriesMode: m?.preferContinuous || m?.id === "brent" ? "continuous" : "contract",
       timeframe: m?.intradayOnly && (p.timeframe === "1d" || p.timeframe === "1w")
         ? "1h"
         : (m?.dailyOnly || m?.sourceKind === "euronext") && (p.timeframe === "15m" || p.timeframe === "1h")
@@ -328,8 +328,8 @@ export function ChartWorkspace() {
     standInNote: showingThis && payload?.proxyNote && payload.proxyNote !== viewModel?.proxyNote ? payload.proxyNote : null,
     warnings: showingThis ? payload?.warnings : [],
     extraInfo: spread && payload?.infoNote ? payload.infoNote : null,
-    continuousNote: seriesMode === "continuous"
-      ? `Back-adjusted continuous ${ticker}. Yahoo splices the rolls, so levels and percentage changes will not match the specific contract.`
+    continuousNote:     seriesMode === "continuous"
+      ? `Back-adjusted continuous ${viewModel?.continuous ?? ticker}. This is the default. The contract button is the unadjusted delivery month.`
       : null,
     pence: Boolean(viewModel?.pence),
     staleNote: (quote?.stale || payload?.stale)
@@ -523,19 +523,29 @@ export function ChartWorkspace() {
             title={chrome.notes ? "Hide source notes" : "Show source notes"}
             onClick={() => saveChrome({ ...chrome, notes: !chrome.notes })}
           >ⓘ</button>
-          <button type="button" onClick={() => {
+          <button type="button" className={drawings.some((d) => d.id === "auto-fib") ? "on" : ""} onClick={() => {
+            if (drawings.some((d) => d.id === "auto-fib")) {
+              changeDrawings(drawings.filter((d) => d.id !== "auto-fib"));
+              setStatus("Auto Fib removed.");
+              return;
+            }
             if (!payload) return;
             const dir = trade?.direction ?? "context";
             const fib = autoFibDrawing(payload.bars, dir);
             setStatus(fib ? `Auto Fib from the latest ${dir} swing.` : "No swing in this window. Place a Fib manually.");
-            if (fib) changeDrawings([...drawings, fib]);
+            if (fib) changeDrawings([...drawings, { ...fib, id: "auto-fib" }]);
           }}>Auto Fib</button>
-          <button type="button" onClick={() => {
+          <button type="button" className={drawings.some((d) => d.id === "auto-fork") ? "on" : ""} onClick={() => {
+            if (drawings.some((d) => d.id === "auto-fork")) {
+              changeDrawings(drawings.filter((d) => d.id !== "auto-fork"));
+              setStatus("Auto fork removed.");
+              return;
+            }
             if (!payload) return;
             const daily = timeframe === "1d" || timeframe === "1w";
             const fork = autoForkDrawing(payload.bars, daily);
             setStatus(fork ? "Pitchfork from the last three pivots." : "No clear pivots. Click three points.");
-            if (fork) changeDrawings([...drawings, fork]);
+            if (fork) changeDrawings([...drawings, { ...fork, id: "auto-fork" }]);
           }}>Auto fork</button>
           <button type="button" onClick={() => {
             if (!trade) changeDrawings([...drawings, { id: newId(), type: "trade", direction: "context", entryLow: null, entryHigh: null, stop: null, t1: null, t2: null }]);
@@ -760,7 +770,7 @@ function Inspector(props: {
       <h3>Readout</h3>
       {props.bar ? (
         <dl>
-          <dt>ATR(14)</dt><dd>{fmt(atr, props.decimals)}</dd>
+          <dt>ATR(14)</dt><dd>{fmt(atr, props.decimals)}{props.payload?.units ? ` ${props.payload.units}` : ""}</dd>
           {props.payload?.sma200Daily != null && <><dt>200-day SMA</dt><dd>{fmt(props.payload.sma200Daily, props.decimals)}</dd></>}
           <dt>RSI(14)</dt><dd>{props.bar.rsi14 == null ? "n/a" : props.bar.rsi14.toFixed(1)}</dd>
           <dt>Stoch %K / %D</dt><dd>{props.bar.stochK == null ? "n/a" : `${props.bar.stochK.toFixed(1)} / ${props.bar.stochD?.toFixed(1)}`}</dd>
@@ -788,9 +798,10 @@ function Inspector(props: {
               Risk {fmt(rr.risk, props.decimals)} from {fmt(rr.mid, props.decimals)}
               {rr.rr1 != null ? ` · R/R T1 ${rr.rr1.toFixed(2)}` : ""}
               {rr.rr2 != null ? ` · T2 ${rr.rr2.toFixed(2)}` : ""}
-              {atr ? ` · stop ${ (rr.risk / atr).toFixed(2) }× ATR` : ""}
+              {atr && !rr.directionError ? ` · stop ${(rr.risk / atr).toFixed(2)}× ATR (${props.payload?.units ?? "chart units"})` : ""}
             </p>
           )}
+          {rr?.directionError && <p className="rr">{rr.directionError}</p>}
           <p className="badge-note">{t.direction === "context" ? "Context — levels only, no long/short label." : t.direction === "long" ? "Long idea" : "Short idea"}</p>
         </div>
       )}
@@ -817,7 +828,7 @@ function Num({ label, value, onChange }: { label: string; value: number | null; 
         inputMode="decimal"
         value={value ?? ""}
         onChange={(e) => {
-          const raw = e.target.value.trim();
+          const raw = e.target.value.trim().replace(",", ".");
           if (!raw) onChange(null);
           else {
             const n = Number(raw);

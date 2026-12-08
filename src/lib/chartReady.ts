@@ -128,8 +128,10 @@ export function patchReadyFreshness(text: string, now = new Date()): string {
 }
 
 export function sma200(rows: number[][]): number | null {
-  if (rows.length < 200) return null;
+  const ranged = rows.filter((row) => !(row[1] === row[2] && row[2] === row[3] && row[3] === row[4]));
+  const use = ranged.length >= 200 ? ranged : rows;
+  if (use.length < 200) return null;
   let sum = 0;
-  for (let i = rows.length - 200; i < rows.length; i++) sum += rows[i][4];
+  for (let i = use.length - 200; i < use.length; i++) sum += use[i][4];
   return sum / 200;
 }

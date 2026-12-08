@@ -12,6 +12,8 @@ import { delayNoteFor, presentMarkets, type MarketView } from "@/lib/marketModel
 import { formatLondon, fxSessionReference, isStaleQuote } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 import { readStoredRaw, writeStoredRaw } from "@/lib/barStore";
+import { discontinuedOn } from "@/lib/discontinued";
+import { sessionMove } from "@/lib/quoteChange";
 import { keepLastGood } from "@/lib/quoteKeep";
 import { yahooChart, YahooError } from "@/lib/yahoo";
 
@@ -92,12 +94,11 @@ function lastQuote(view: MarketView, source: string, bars: { time: number; close
   base.last = lastBar?.close ?? null;
   base.asOfUnix = lastBar?.time ?? null;
   base.lastUpdatedLabel = lastBar ? formatLondon(lastBar.time, "date") : null;
-  if (lastBar && prev && prev.close !== 0) {
-    base.change = lastBar.close - prev.close;
-    base.changePct = (base.change / Math.abs(prev.close)) * 100;
-    base.changeBasis = basis;
-  }
-  return base;
+  const move = sessionMove(lastBar, prev, basis);
+  base.change = move.change;
+  base.changePct = move.changePct;
+  base.changeBasis = move.changeBasis;
+  return markDiscontinued(base);
 }
 
 async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
@@ -153,12 +154,11 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
       base.last = lastBar?.close ?? null;
       base.asOfUnix = lastBar?.time ?? null;
       base.lastUpdatedLabel = lastBar ? formatLondon(lastBar.time, "date") : null;
-      if (lastBar && prev && prev.close !== 0) {
-        base.change = lastBar.close - prev.close;
-        base.changePct = (base.change / Math.abs(prev.close)) * 100;
-        base.changeBasis = "previous observation";
-      }
-      return base;
+      const move = sessionMove(lastBar, prev, "previous observation");
+      base.change = move.change;
+      base.changePct = move.changePct;
+      base.changeBasis = move.changeBasis;
+      return markDiscontinued(base);
     } catch (e) {
       return blank(view, e instanceof DataError ? e.message : e instanceof Error ? e.message : "Couldn't load");
     }
@@ -167,9 +167,9 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     const id = seriesId(view.id, view.ticker);
     const meta = await readOhlcMeta(id);
     const year = meta?.years.at(-1);
-    if (!year) return blank(view, `${view.name} is filled by the hourly job and is not stored yet.`);
+    if (!year) return discontinuedBlank(view) ?? blank(view, `${view.name} is filled by the hourly job and is not stored yet.`);
     const bars = await readOhlcYear(id, year);
-    if (!bars.length) return blank(view, `${view.name} is filled by the hourly job and is not stored yet.`);
+    if (!bars.length) return discontinuedBlank(view) ?? blank(view, `${view.name} is filled by the hourly job and is not stored yet.`);
     return lastQuote(view, "FRED", bars, "previous month");
   }
   if (view.sourceKind !== "yahoo") {
@@ -192,12 +192,12 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
       base.last = lastBar?.close ?? null;
       base.asOfUnix = lastBar?.time ?? null;
       base.lastUpdatedLabel = lastBar ? formatLondon(lastBar.time, "date") : null;
-      if (lastBar && prev && prev.close !== 0) {
-        base.change = lastBar.close - prev.close;
-        base.changePct = (base.change / Math.abs(prev.close)) * 100;
-        base.changeBasis = view.nativeFrequency === "1mo" ? "previous month" : view.nativeFrequency === "1w" ? "previous week" : "previous observation";
-      }
-      return base;
+      const basis = view.nativeFrequency === "1mo" ? "previous month" : view.nativeFrequency === "1w" ? "previous week" : "previous observation";
+      const move = sessionMove(lastBar, prev, basis);
+      base.change = move.change;
+      base.changePct = move.changePct;
+      base.changeBasis = move.changeBasis;
+      return markDiscontinued(base);
     } catch (e) {
       return blank(view, e instanceof DataError ? e.message : e instanceof Error ? e.message : "Couldn't load");
     }
@@ -242,7 +242,17 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
   let prev: number | null = bars.length >= 2 ? bars[bars.length - 2].close : null;
   if (prev == null && chart.meta.previousClose != null) prev = chart.meta.previousClose;
   base.last = last;
-  if (last != null && prev != null && prev !== 0) {
+  const previousBar = bars.length >= 2 ? bars[bars.length - 2] : null;
+  const move = sessionMove(
+    lastBar && last != null ? { time: lastBar.time, close: last } : undefined,
+    previousBar ? { time: previousBar.time, close: previousBar.close } : undefined,
+    "previous close",
+  );
+  if (move.changeBasis) {
+    base.change = move.change;
+    base.changePct = move.changePct;
+    base.changeBasis = move.changeBasis;
+  } else if (last != null && prev != null && prev !== 0) {
     base.change = last - prev;
     base.changePct = (base.change / prev) * 100;
     base.changeBasis = "previous close";
@@ -255,6 +265,25 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     base.proxyNote = `Stand-in for ICE Endex TTF. This is Yahoo TTF=F${base.lastUpdatedLabel ? `, as of ${base.lastUpdatedLabel}` : ""}. It is not the ICE front-month screen price.`;
     base.changeBasis = base.changeBasis ? `${base.changeBasis} · stand-in` : "stand-in";
   }
+  return markDiscontinued(base);
+}
+
+function markDiscontinued(base: Quote): Quote {
+  const ended = discontinuedOn(base.id);
+  if (!ended) return base;
+  base.stale = true;
+  base.error = `Discontinued. Last published ${base.lastUpdatedLabel ?? ended}.`;
+  base.changeBasis = `discontinued · last ${base.lastUpdatedLabel ?? ended}`;
+  return base;
+}
+
+function discontinuedBlank(view: MarketView): Quote | null {
+  const ended = discontinuedOn(view.id);
+  if (!ended) return null;
+  const base = blank(view, `${view.name} is discontinued. Last published ${ended}.`);
+  base.stale = true;
+  base.error = `Discontinued. Last published ${ended}.`;
+  base.changeBasis = `discontinued · last ${ended}`;
   return base;
 }
 
@@ -305,7 +334,7 @@ async function iceQuote(view: MarketView): Promise<Quote> {
     base.changePct = contract.changePct;
     base.changeBasis = "previous close";
   }
-  return base;
+  return markDiscontinued(base);
 }
 
 /** One symbol per call. The watchlist reads the stored snapshot instead of calling Yahoo itself. */

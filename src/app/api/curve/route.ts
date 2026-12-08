@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
     const offset = Math.max(0, Number(req.nextUrl.searchParams.get("offset") ?? "0") || 0);
     const limitRaw = req.nextUrl.searchParams.get("limit");
     const limit = limitRaw == null ? (onCloudflare() ? 4 : 40) : Math.min(8, Math.max(1, Number(limitRaw) || 4));
-    const snap = `curve:v1:${def.id}:${offset}:${limit}`;
+    const snap = `curve:v2:${def.id}:${offset}:${limit}`;
     if (onCloudflare()) {
       const stored = await readStoredRaw(snap);
       if (stored && stored.startsWith("{")) {

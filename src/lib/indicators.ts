@@ -1,3 +1,4 @@
+import { isFlatBar } from "@/lib/closeBars";
 import type { Bar, Divergence, EnrichedBar } from "@/lib/types";
 
 /**
@@ -101,10 +102,48 @@ export function stubIndicators(bars: Bar[]): EnrichedBar[] {
   }));
 }
 
+function indicatorSeries(bars: Bar[]): { close: number[]; high: number[]; low: number[]; index: number[] | null } {
+  let flat = 0;
+  for (const bar of bars) if (isFlatBar(bar)) flat += 1;
+  const full = {
+    close: bars.map((b) => b.close),
+    high: bars.map((b) => b.high),
+    low: bars.map((b) => b.low),
+    index: null as number[] | null,
+  };
+  if (bars.length < 20 || flat <= bars.length * 0.5) return full;
+  const close: number[] = [];
+  const high: number[] = [];
+  const low: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i < bars.length; i++) {
+    if (isFlatBar(bars[i])) continue;
+    close.push(bars[i].close);
+    high.push(bars[i].high);
+    low.push(bars[i].low);
+    index.push(i);
+  }
+  if (close.length < 20) return full;
+  return { close, high, low, index };
+}
+
+function place(values: (number | null)[], index: number[] | null, n: number): (number | null)[] {
+  if (!index) return values;
+  const out: (number | null)[] = new Array(n).fill(null);
+  for (let i = 0; i < values.length; i++) out[index[i]] = values[i];
+  let last: number | null = null;
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] != null) last = out[i];
+    else if (last != null) out[i] = last;
+  }
+  return out;
+}
+
 export function enrich(bars: Bar[], opts?: { closeOnly?: boolean }): EnrichedBar[] {
-  const close = bars.map((b) => b.close);
-  const high = bars.map((b) => b.high);
-  const low = bars.map((b) => b.low);
+  const series = indicatorSeries(bars);
+  const close = series.close;
+  const high = series.high;
+  const low = series.low;
   const sma20 = rollingMean(close, 20);
   const sma50 = rollingMean(close, 50);
   const sma200 = rollingMean(close, 200);
@@ -118,7 +157,8 @@ export function enrich(bars: Bar[], opts?: { closeOnly?: boolean }): EnrichedBar
 
   const tr: (number | null)[] = bars.map((b, i) => {
     if (i === 0) return null;
-    const pc = close[i - 1];
+    if (series.index && isFlatBar(b)) return null;
+    const pc = bars[i - 1].close;
     return Math.max(b.high - b.low, Math.abs(b.high - pc), Math.abs(b.low - pc));
   });
   const atr = ewm(tr, 1 / 14);
@@ -131,15 +171,15 @@ export function enrich(bars: Bar[], opts?: { closeOnly?: boolean }): EnrichedBar
     if (span === 0) return null;
     return (100 * (c - (ll[i] as number))) / span;
   });
-  const slowK: (number | null)[] = new Array(bars.length).fill(null);
-  for (let i = 0; i < bars.length; i++) {
+  const slowK: (number | null)[] = new Array(close.length).fill(null);
+  for (let i = 0; i < close.length; i++) {
     if (i < 2) continue;
     const w = [fastK[i - 2], fastK[i - 1], fastK[i]];
     if (w.some((v) => v == null)) continue;
     slowK[i] = ((w[0] as number) + (w[1] as number) + (w[2] as number)) / 3;
   }
-  const slowD: (number | null)[] = new Array(bars.length).fill(null);
-  for (let i = 0; i < bars.length; i++) {
+  const slowD: (number | null)[] = new Array(close.length).fill(null);
+  for (let i = 0; i < close.length; i++) {
     if (i < 2) continue;
     const w = [slowK[i - 2], slowK[i - 1], slowK[i]];
     if (w.some((v) => v == null)) continue;
@@ -160,30 +200,47 @@ export function enrich(bars: Bar[], opts?: { closeOnly?: boolean }): EnrichedBar
     tenkan[i] == null || kijun[i] == null ? null : ((tenkan[i] as number) + (kijun[i] as number)) / 2,
   );
 
+  const n = bars.length;
+  const idx = series.index;
+  const sma20p = place(sma20, idx, n);
+  const sma50p = place(sma50, idx, n);
+  const sma200p = place(sma200, idx, n);
+  const sdp = place(sd, idx, n);
+  const aup = place(au, idx, n);
+  const adp = place(ad, idx, n);
+  const slowKp = place(slowK, idx, n);
+  const slowDp = place(slowD, idx, n);
+  const macdP = place(macdLine, idx, n);
+  const signalP = place(signal, idx, n);
+  const tenkanP = place(tenkan, idx, n);
+  const kijunP = place(kijun, idx, n);
+  const spanAP = place(spanA, idx, n);
+  const spanBP = place(spanB, idx, n);
+
   return bars.map((b, i) => {
-    const rsi = au[i] == null || ad[i] == null ? null : (ad[i] as number) === 0 ? 100 : 100 - 100 / (1 + (au[i] as number) / (ad[i] as number));
-    const mid = sma20[i];
-    const s = sd[i];
+    const rsi = aup[i] == null || adp[i] == null ? null : (adp[i] as number) === 0 ? 100 : 100 - 100 / (1 + (aup[i] as number) / (adp[i] as number));
+    const mid = sma20p[i];
+    const s = sdp[i];
     const closeOnly = Boolean(opts?.closeOnly);
     return {
       ...b,
       sma20: round(mid),
-      sma50: round(sma50[i]),
-      sma200: round(sma200[i]),
+      sma50: round(sma50p[i]),
+      sma200: round(sma200p[i]),
       bbMid: round(mid),
       bbUpper: round(mid == null || s == null ? null : mid + 2 * s),
       bbLower: round(mid == null || s == null ? null : mid - 2 * s),
       rsi14: round(rsi, 4),
-      stochK: closeOnly ? null : round(slowK[i], 4),
-      stochD: closeOnly ? null : round(slowD[i], 4),
+      stochK: closeOnly ? null : round(slowKp[i], 4),
+      stochD: closeOnly ? null : round(slowDp[i], 4),
       atr14: closeOnly ? null : round(atr[i]),
-      macd: round(macdLine[i]),
-      macdSignal: round(signal[i]),
-      macdHist: round(macdLine[i] == null || signal[i] == null ? null : (macdLine[i] as number) - (signal[i] as number)),
-      tenkan: closeOnly ? null : round(tenkan[i]),
-      kijun: closeOnly ? null : round(kijun[i]),
-      spanA: closeOnly ? null : round(spanA[i]),
-      spanB: closeOnly ? null : round(spanB[i]),
+      macd: round(macdP[i]),
+      macdSignal: round(signalP[i]),
+      macdHist: round(macdP[i] == null || signalP[i] == null ? null : (macdP[i] as number) - (signalP[i] as number)),
+      tenkan: closeOnly ? null : round(tenkanP[i]),
+      kijun: closeOnly ? null : round(kijunP[i]),
+      spanA: closeOnly ? null : round(spanAP[i]),
+      spanB: closeOnly ? null : round(spanBP[i]),
     };
   });
 }
