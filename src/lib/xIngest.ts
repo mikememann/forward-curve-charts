@@ -1,4 +1,4 @@
-import { BLOOMBERG_RULES, marketNames } from "@/lib/newsFeeds";
+import { BLOOMBERG_RULES, marketNames, type MarketKeyword } from "@/lib/newsFeeds";
 import { NEWS_KEEP_DAYS, NEWS_PER_MARKET, matchMarkets, type NewsItem } from "@/lib/newsParse";
 
 export const X_INGEST_MAX = 300;
@@ -23,6 +23,22 @@ export interface IngestCounts {
 }
 
 const KNOWN = new Set(marketNames().map((market) => market.id));
+
+/** Extra phrases for X. The group's markets are still only candidates. */
+const X_EXTRA: MarketKeyword[] = [
+  { ids: [{ id: "gold", name: "Gold" }], terms: ["gold"] },
+  { ids: [{ id: "soybeans", name: "CBOT Soybeans" }, { id: "soyoil", name: "CBOT Soyoil" }, { id: "cot-soy", name: "COT soybeans" }], terms: ["soybean", "soybeans", "soyoil", "soy oil"] },
+  { ids: [{ id: "de-power", name: "DE day-ahead power" }, { id: "de-baseload", name: "DE baseload month" }], terms: ["german power", "german electricity", "germany power", "german baseload", "german day ahead"] },
+  { ids: [{ id: "uk-power", name: "UK power spot" }], terms: ["uk power", "uk electricity", "uk baseload", "uk day ahead"] },
+  { ids: [{ id: "gbpusd", name: "GBP/USD" }], terms: ["sterling", "pound dollar"] },
+  { ids: [{ id: "gbpeur", name: "GBP/EUR" }], terms: ["pound euro"] },
+  { ids: [{ id: "gbpzar", name: "GBP/ZAR" }], terms: ["pound rand"] },
+  { ids: [{ id: "gbpsek", name: "GBP/SEK" }], terms: ["pound krona"] },
+  { ids: [{ id: "eurusd", name: "EUR/USD" }], terms: ["euro dollar"] },
+  { ids: [{ id: "occ", name: "Recyclable paper PPI" }, { id: "pulp", name: "Wood pulp PPI" }], terms: ["pulp", "containerboard"] },
+];
+
+const OIL_CONTEXT = ["crude", "oil", "oils", "barrel", "barrels", "petroleum", "opec", "wti", "aramco", "refiner", "refiners", "refinery", "benchmark"];
 
 export function mergeXItems(existing: NewsItem[], incoming: NewsItem[], nowSec: number): NewsItem[] {
   const byKey = new Map<string, NewsItem>();
@@ -70,7 +86,7 @@ export function acceptXItems(raw: unknown, existing: NewsItem[], nowSec: number)
       counts.duplicate += 1;
       continue;
     }
-    const markets = resolveMarkets(parsed);
+    const markets = fileXMarkets(parsed.text, parsed.markets);
     if (!markets.length) {
       counts.rejected += 1;
       continue;
@@ -96,10 +112,91 @@ export function acceptXItems(raw: unknown, existing: NewsItem[], nowSec: number)
   return { items, counts };
 }
 
-function resolveMarkets(item: XIncoming & { time: number }): string[] {
-  const named = item.markets.filter((id) => KNOWN.has(id));
-  if (item.markets.length && named.length) return [...new Set(named)];
-  return matchMarkets(item.text, BLOOMBERG_RULES).map((market) => market.id);
+/**
+ * File a post only under candidate markets whose keywords are in the text.
+ * An empty candidate list searches every market. No match drops the post.
+ * Brent and Dubai need oil context, so a photo credit or a city name does not qualify.
+ */
+export function fileXMarkets(text: string, candidates: string[]): string[] {
+  const decoded = decodeXText(text);
+  const matched = new Set(matchMarkets(decoded, BLOOMBERG_RULES).map((market) => market.id));
+  const known = [...new Set(candidates.filter((id) => KNOWN.has(id)))];
+  if (known.length) {
+    for (const market of matchMarkets(decoded, X_EXTRA)) {
+      if (known.includes(market.id)) matched.add(market.id);
+    }
+  }
+  const hay = haystack(decoded);
+  const brentOk = hasWord(hay, "brent") && (hay.includes(" dated brent ") || oilContext(hay));
+  if (!brentOk) {
+    matched.delete("brent");
+    matched.delete("dated-brent");
+  }
+  const dubaiOk = (hasWord(hay, "dubai") || hasWord(hay, "oman")) && oilContext(hay);
+  if (!dubaiOk) matched.delete("dubai");
+  else if (!known.length || known.includes("dubai")) matched.add("dubai");
+  if (known.length) return [...matched].filter((id) => known.includes(id));
+  if (candidates.length) return [];
+  return [...matched];
+}
+
+/** Group rows are the candidates. Keyword matching decides where each post stays. */
+export function refileXPosts(items: NewsItem[], nowSec: number): NewsItem[] {
+  const groups = new Map<string, NewsItem[]>();
+  for (const item of items) {
+    if (item.source !== "X") continue;
+    const id = statusId(item.url) ?? item.url;
+    const list = groups.get(id) ?? [];
+    list.push(item);
+    groups.set(id, list);
+  }
+  const fresh: NewsItem[] = [];
+  for (const group of groups.values()) {
+    const title = decodeXText(group[0].title).slice(0, 280);
+    const markets = fileXMarkets(title, group.map((item) => item.marketId));
+    for (const marketId of markets) fresh.push({ ...group[0], marketId, title });
+  }
+  return mergeXItems([], fresh, nowSec);
+}
+
+/** One row per X post when the news view is not filtered to a market. */
+export function dedupeXForAllMarkets<T extends { source: string; url: string }>(items: T[], allMarkets: boolean): T[] {
+  if (!allMarkets) return items;
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (item.source !== "X") return true;
+    const id = statusId(item.url) ?? item.url;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+export function decodeXText(value: string): string {
+  let current = value;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next = current
+      .replace(/&gt;/g, ">")
+      .replace(/&lt;/g, "<")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&amp;/g, "&");
+    if (next === current) break;
+    current = next;
+  }
+  return current.replace(/\s+/g, " ").trim();
+}
+
+function haystack(text: string): string {
+  return ` ${text.toLowerCase().replace(/[^a-z0-9/]+/g, " ").replace(/ +/g, " ")} `;
+}
+
+function hasWord(hay: string, word: string): boolean {
+  return hay.includes(` ${word} `) || hay.includes(` ${word}/`) || hay.includes(`/${word} `) || hay.includes(`/${word}/`);
+}
+
+function oilContext(hay: string): boolean {
+  return OIL_CONTEXT.some((word) => hasWord(hay, word));
 }
 
 function parseIncoming(row: unknown, nowSec: number): (XIncoming & { time: number }) | null {
@@ -125,7 +222,7 @@ function parseIncoming(row: unknown, nowSec: number): (XIncoming & { time: numbe
     url: item.url,
     author,
     authorName: item.authorName,
-    text: item.text.trim().slice(0, 280),
+    text: decodeXText(item.text).slice(0, 280),
     createdAt: item.createdAt,
     likes: item.likes as number,
     reposts: item.reposts as number,
