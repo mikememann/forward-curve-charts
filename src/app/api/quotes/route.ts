@@ -1,21 +1,36 @@
+import { allowKvWrites, onCloudflare, readStoredRaw } from "@/lib/barStore";
 import { bad, json, TICKER_RE } from "@/lib/http";
-import { loadQuotes } from "@/lib/quotes";
+import { QUOTE_SNAPSHOT, loadQuotes, refreshQuoteSnapshot } from "@/lib/quotes";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 20;
 
+const HEADERS = {
+  "Content-Type": "application/json",
+  "Cache-Control": "public, max-age=60, s-maxage=600, stale-while-revalidate=600",
+  "Access-Control-Allow-Origin": "*",
+};
+
+/** One watchlist payload. A cron fill adds a single symbol; the page does not fan out. */
 export async function GET(req: NextRequest) {
   await hydrateCloudflareSecrets();
+  if (req.nextUrl.searchParams.get("fill") === "1") {
+    if (onCloudflare() && req.headers.get("x-cf-cron") !== "1") return json({ ok: false, error: "unauthorized" }, 401);
+    allowKvWrites(true);
+    const step = Number(req.nextUrl.searchParams.get("step") ?? "0") || 0;
+    const result = await refreshQuoteSnapshot(step);
+    return json({ ok: true, ...result });
+  }
   const extraRaw = req.nextUrl.searchParams.get("extra") ?? "";
-  const extra = extraRaw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (extra.some((t) => !TICKER_RE.test(t))) return bad("extra tickers must be Yahoo symbols");
-  const offset = Math.max(0, Number(req.nextUrl.searchParams.get("offset") ?? "0") || 0);
-  const limit = Math.min(12, Math.max(1, Number(req.nextUrl.searchParams.get("limit") ?? "12") || 12));
-  const page = await loadQuotes(extra.slice(0, 4), { offset, limit });
-  return json({ source: "Yahoo Finance", fetchedAt: new Date().toISOString(), ...page }, 200, "quote");
+  const extra = extraRaw.split(",").map((s) => s.trim()).filter(Boolean);
+  if (extra.some((ticker) => !TICKER_RE.test(ticker))) return bad("extra tickers must be Yahoo symbols");
+  if (!extra.length) {
+    const stored = await readStoredRaw(QUOTE_SNAPSHOT);
+    if (stored && stored.startsWith("{")) return new Response(stored, { headers: HEADERS });
+    return json({ source: "Yahoo Finance", fetchedAt: new Date().toISOString(), quotes: [], total: 0, more: false, pending: true }, 200, "quote");
+  }
+  const page = await loadQuotes(extra.slice(0, 4), { offset: 0, limit: 4 });
+  return json({ source: "Yahoo Finance", fetchedAt: new Date().toISOString(), ...page, more: false }, 200, "quote");
 }

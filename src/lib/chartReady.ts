@@ -8,6 +8,29 @@ export function readyKey(seriesId: string): string {
   return `ohlc:v1:ready:${seriesId}`;
 }
 
+export function weeklyReadyKey(seriesId: string): string {
+  return `${readyKey(seriesId)}:1w`;
+}
+
+/** Monday-style buckets matching the weekly chart: seven-day groups of compact rows. */
+export function bucketWeekly(rows: number[][]): number[][] {
+  const map = new Map<number, number[]>();
+  for (const row of rows) {
+    const key = Math.floor(row[0] / (7 * 86400));
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, [row[0], row[1], row[2], row[3], row[4], row[5] ?? 0]);
+      continue;
+    }
+    prev[0] = row[0];
+    if (row[2] > prev[2]) prev[2] = row[2];
+    if (row[3] < prev[3]) prev[3] = row[3];
+    prev[4] = row[4];
+    prev[5] = (prev[5] ?? 0) + (row[5] ?? 0);
+  }
+  return [...map.values()].sort((a, b) => a[0] - b[0]);
+}
+
 /** One pre-serialised body for a named delivery, so picking that contract is a single KV read. */
 export function contractReadyKey(seriesId: string, strip: string): string {
   return `${readyKey(seriesId)}:${strip}`;
@@ -56,12 +79,12 @@ export interface ReadyHeader {
 }
 
 /** Compact rows are [time, open, high, low, close, volume], oldest first. */
-export function chartReadyJson(header: ReadyHeader, rows: number[][]): string {
+export function chartReadyJson(header: ReadyHeader, rows: number[][], timeframe = "1d"): string {
   const last = rows[rows.length - 1];
   const lastBarUnix = last ? last[0] : null;
   const body = {
     ...header,
-    timeframe: "1d",
+    timeframe,
     times: "Europe/London",
     lastBarUnix,
     quoteTimeUnix: lastBarUnix,

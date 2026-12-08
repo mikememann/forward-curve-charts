@@ -7,6 +7,8 @@ import { probeIgNews } from "@/lib/ig";
 
 const KEY = (shard: number) => `news:v1:shard:${shard}`;
 const X_KEY = "news:v1:x";
+const BRIEF_KEY = "news:v1:brief";
+const MARKET_KEY = (id: string) => `news:v1:market:${id}`;
 const IG_AGAIN_SEC = 14 * 86_400;
 
 export interface NewsShardFile {
@@ -73,6 +75,7 @@ export async function runNewsShard(shard: number, now = new Date()): Promise<New
   if (changed) {
     await writeStoredJson(KEY(shard), file);
     subrequests += 1;
+    subrequests += await publishShardNews(shard, items, file.at);
   }
   return {
     shard,
@@ -86,6 +89,113 @@ export async function runNewsShard(shard: number, now = new Date()): Promise<New
     fails,
     jsonMs,
     bytes: payload.length,
+  };
+}
+
+interface MarketNewsFile {
+  at: number;
+  google: NewsItem[];
+  bloomberg: NewsItem[];
+}
+
+interface NewsBrief {
+  at: number;
+  items: NewsItem[];
+  counts: Record<string, number>;
+}
+
+async function readMarketFile(id: string): Promise<MarketNewsFile> {
+  const raw = await readStoredJson(MARKET_KEY(id));
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { at: 0, google: [], bloomberg: [] };
+  const file = raw as Partial<MarketNewsFile>;
+  return {
+    at: typeof file.at === "number" ? file.at : 0,
+    google: Array.isArray(file.google) ? file.google.filter(isItem) : [],
+    bloomberg: Array.isArray(file.bloomberg) ? file.bloomberg.filter(isItem) : [],
+  };
+}
+
+async function readBrief(): Promise<NewsBrief> {
+  const raw = await readStoredJson(BRIEF_KEY);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { at: 0, items: [], counts: {} };
+  const file = raw as Partial<NewsBrief>;
+  return {
+    at: typeof file.at === "number" ? file.at : 0,
+    items: Array.isArray(file.items) ? file.items.filter(isItem) : [],
+    counts: file.counts && typeof file.counts === "object" ? file.counts : {},
+  };
+}
+
+/** Keep each market's own slice so a chart request does not parse every shard. */
+async function publishShardNews(shard: number, items: NewsItem[], at: number): Promise<number> {
+  const grouped = new Map<string, NewsItem[]>();
+  for (const item of items) {
+    const list = grouped.get(item.marketId) ?? [];
+    list.push(item);
+    grouped.set(item.marketId, list);
+  }
+  const part = shard === 6 ? "bloomberg" : "google";
+  let writes = 0;
+  await Promise.all([...grouped.entries()].map(async ([id, list]) => {
+    const previous = await readMarketFile(id);
+    const next: MarketNewsFile = {
+      at,
+      google: part === "google" ? list : previous.google,
+      bloomberg: part === "bloomberg" ? list : previous.bloomberg,
+    };
+    if (sameNews(next.google, previous.google) && sameNews(next.bloomberg, previous.bloomberg)) return;
+    await writeStoredJson(MARKET_KEY(id), next);
+    writes += 1;
+  }));
+  const brief = await readBrief();
+  const counts = { ...brief.counts };
+  for (const [id, list] of grouped) counts[id] = list.length;
+  const merged = [...items, ...brief.items].sort((a, b) => b.time - a.time);
+  const seen = new Set<string>();
+  const kept: NewsItem[] = [];
+  for (const item of merged) {
+    const key = `${item.marketId}:${item.url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(item);
+    if (kept.length >= 80) break;
+  }
+  if (!sameNews(kept, brief.items)) {
+    await writeStoredJson(BRIEF_KEY, { at, items: kept, counts });
+    writes += 1;
+  }
+  return writes;
+}
+
+export async function readNewsMarket(marketId: string): Promise<{ refreshedAt: number | null; items: NewsItem[] }> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const [file, xFile] = await Promise.all([readMarketFile(marketId), readX()]);
+  const rss = dedupeNews([...file.google, ...file.bloomberg], nowSec);
+  const x = mergeXItems(xFile.items.filter((item) => item.marketId === marketId), [], nowSec);
+  return {
+    refreshedAt: Math.max(file.at, xFile.at) || null,
+    items: [...rss, ...x].sort((a, b) => b.time - a.time),
+  };
+}
+
+export async function readNewsPage(page: number, limit: number): Promise<{ refreshedAt: number | null; items: NewsItem[]; more: boolean; total: number; counts: Record<string, number> }> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const [brief, xFile] = await Promise.all([readBrief(), readX()]);
+  const seen = new Set<string>();
+  const xUnique: NewsItem[] = [];
+  for (const item of mergeXItems(xFile.items, [], nowSec)) {
+    if (seen.has(item.url)) continue;
+    seen.add(item.url);
+    xUnique.push(item);
+  }
+  const items = [...brief.items, ...xUnique].sort((a, b) => b.time - a.time);
+  const start = page * limit;
+  return {
+    refreshedAt: Math.max(brief.at, xFile.at) || null,
+    items: items.slice(start, start + limit),
+    more: start + limit < items.length,
+    total: items.length,
+    counts: brief.counts,
   };
 }
 
