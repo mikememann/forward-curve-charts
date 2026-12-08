@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { catalog } from "./marketModel";
-import { NEWS_FEEDS, NEWS_SHARDS, feedsForShard } from "./newsFeeds";
-import { dedupeNews, newsShard, parseRss, sameNews } from "./newsParse";
+import { BLOOMBERG_RULES, NEWS_FEEDS, NEWS_SHARDS, feedsForShard } from "./newsFeeds";
+import { dedupeNews, matchMarkets, newsShard, parseRss, sameNews } from "./newsParse";
 
 const RSS = `<?xml version="1.0"?><rss><channel>
 <item><title>Brent rises - Reuters</title><link>https://news.google.com/rss/articles/abc</link><pubDate>Tue, 08 Dec 2026 08:00:00 GMT</pubDate><source url="https://reuters.com">Reuters</source><description>&lt;a href="https://news.google.com/rss/articles/abc"&gt;Brent rises&lt;/a&gt;</description></item>
@@ -33,6 +33,7 @@ test("duplicates and headlines older than three weeks are dropped", () => {
 test("the shard runs at 08:20 London in winter and summer, and not an hour later", () => {
   assert.equal(newsShard(new Date("2026-12-08T08:20:00Z")), 0);
   assert.equal(newsShard(new Date("2026-12-08T08:45:00Z")), 5);
+  assert.equal(newsShard(new Date("2026-12-08T08:50:00Z")), 6);
   assert.equal(newsShard(new Date("2026-12-08T09:20:00Z")), null);
   assert.equal(newsShard(new Date("2026-07-08T07:25:00Z")), 1);
   assert.equal(newsShard(new Date("2026-07-08T08:25:00Z")), null);
@@ -46,4 +47,14 @@ test("every charted market has one feed and each shard stays at eight requests",
     assert.ok(feedsForShard(shard).length <= 8);
   }
   assert.equal(feedsForShard(0).length + feedsForShard(5).length > 0, true);
+  assert.ok(feedsForShard(6).length <= 8);
+  assert.ok(feedsForShard(6).every((feed) => feed.bloomberg));
+});
+
+test("a Bloomberg oil headline is filed on Brent and not on cocoa", () => {
+  const hit = matchMarkets("Wheat slumps and Brent crude rises", BLOOMBERG_RULES);
+  const ids = hit.map((market) => market.id).sort();
+  assert.ok(ids.includes("brent"));
+  assert.ok(ids.includes("wheat"));
+  assert.equal(ids.includes("cocoa"), false);
 });

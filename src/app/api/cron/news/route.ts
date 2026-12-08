@@ -34,7 +34,7 @@ export async function GET(req: Request) {
     return json({ ok: true, skipped: "other-shard", shard: scheduled });
   }
   if (shard == null || !Number.isInteger(shard) || shard < 0 || shard >= NEWS_SHARDS) {
-    return json({ ok: false, error: "shard must be 0 to 5" }, 400);
+    return json({ ok: false, error: "shard must be 0 to 6" }, 400);
   }
   const result = await runNewsShard(shard, now);
   return json({ ok: true, ...result });

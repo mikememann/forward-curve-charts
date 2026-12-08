@@ -18,7 +18,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     const cron = typeof event?.cron === "string" ? event.cron : "";
-    const path = cron.startsWith("15 ") ? "/api/cron/history" : cron.startsWith("20,25,30,35,40,45 ") ? "/api/cron/news" : "/api/cron/daily";
+    const path = cron.startsWith("15 ") ? "/api/cron/history" : cron.startsWith("20,25,30,35,40,45,50 ") ? "/api/cron/news" : "/api/cron/daily";
     const request = new Request(`https://forward-curve-charts.forward-curve.workers.dev${path}`, {
       headers: { "x-cf-cron": "1" },
     });
