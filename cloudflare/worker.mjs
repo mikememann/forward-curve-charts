@@ -2,7 +2,7 @@ import nextWorker from "../.open-next/worker.js";
 
 const next = nextWorker.default ?? nextWorker;
 /** Bump when the shell HTML changes so a deploy does not keep serving the previous page. */
-const SHELL_VERSION = "2026-12-08-low";
+const SHELL_VERSION = "2026-12-08-features";
 const hits = new Map();
 
 function tooFast(request) {

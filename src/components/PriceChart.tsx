@@ -5,6 +5,7 @@ import type { ChartType, IndicatorToggles, Tool } from "@/components/uiTypes";
 import { anchoredVwap, findDivergences } from "@/lib/indicators";
 import { channelOffset, indexForTime, magnetToBar, moveDrawing, newId, timeForIndex, type Drawing, type Point } from "@/lib/drawings";
 import { closeOnlyRuns, isFlatBar } from "@/lib/closeBars";
+import { sessionStats } from "@/lib/deskStats";
 import { logicalWindow, rangeStart, type RangePreset } from "@/lib/range";
 import type { Divergence, EnrichedBar, OhlcResponse } from "@/lib/types";
 import {
@@ -69,6 +70,10 @@ interface Props {
   rangePreset?: RangePreset | null;
   /** Six-up panes keep indicator strips short so titles and the price plot fit. */
   compact?: boolean;
+  /** Headline times, matched to the nearest bar. */
+  newsTimes?: number[];
+  /** Weekly commitment-of-traders closes, drawn under the price. */
+  cot?: { name: string; bars: { time: number; close: number }[] } | null;
   onManualRange?: () => void;
 }
 
@@ -237,6 +242,13 @@ export function PriceChart(props: Props) {
       });
     }
     seriesRef.current = main;
+    if (props.newsTimes?.length) {
+      const marks = bars.flatMap((bar) => {
+        const hit = props.newsTimes?.some((time) => Math.abs(time - bar.time) < 36 * 3600);
+        return hit ? [{ time: bar.time as UTCTimestamp, position: "aboveBar" as const, color: "#ffb300", shape: "circle" as const, text: "News" }] : [];
+      }).slice(-8);
+      if (marks.length) createSeriesMarkers(main, marks);
+    }
 
     const hasVolume = bars.some((b) => b.volume > 0);
     if (hasVolume) {
@@ -283,6 +295,19 @@ export function PriceChart(props: Props) {
     if (props.show.ichimoku) {
       addLine(bars.map((b) => b.tenkan), "#4dd0e1", 1);
       addLine(bars.map((b) => b.kijun), "#e0e0e0", 1, LineStyle.Dashed);
+    }
+    if (props.show.session) {
+      const stats = sessionStats(bars);
+      if (stats) {
+        if (stats.previous != null) {
+          main.createPriceLine({ price: stats.previous, color: "#90a4ae", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Prev" });
+        }
+        main.createPriceLine({ price: stats.high, color: "#26a69a", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "High" });
+        main.createPriceLine({ price: stats.low, color: "#ef5350", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "Low" });
+        if (stats.vwap != null) {
+          main.createPriceLine({ price: stats.vwap, color: "#ce93d8", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "VWAP" });
+        }
+      }
     }
     if (props.show.sma200day && intraday && props.payload.sma200Daily != null) {
       main.createPriceLine({
@@ -352,6 +377,18 @@ export function PriceChart(props: Props) {
       pane += 1;
     }
 
+    if (props.cot && props.cot.bars.length) {
+      const cotLine = chart.addSeries(LineSeries, {
+        color: "#ffb300",
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: true,
+      }, pane);
+      cotLine.setData(props.cot.bars.map((bar) => ({ time: bar.time as UTCTimestamp, value: bar.close })));
+      extraRef.current.push(cotLine);
+      pane += 1;
+    }
+
     const panes = chart.panes();
     if (panes[0]) panes[0].setStretchFactor(props.compact ? 6 : 3.4);
     for (let i = 1; i < panes.length; i++) panes[i].setStretchFactor(props.compact ? 0.45 : 1);
@@ -402,7 +439,7 @@ export function PriceChart(props: Props) {
       echoRef.current = false;
       paint(chart);
     });
-  }, [props.payload, props.chartType, props.logScale, props.show, props.compare, props.rangePreset, chartReady]);
+  }, [props.payload, props.chartType, props.logScale, props.show, props.compare, props.rangePreset, props.newsTimes, props.cot, chartReady]);
 
   useEffect(() => {
     draftRef.current = [];

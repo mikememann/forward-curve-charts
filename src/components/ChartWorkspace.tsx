@@ -10,6 +10,7 @@ import { Watchlist, type CustomSymbol } from "@/components/Watchlist";
 import { buildNotices } from "@/lib/notices";
 import { ChartPane, type PaneHandle, type PaneSnapshot } from "@/components/ChartPane";
 import { MarketNews, NewsView } from "@/components/NewsView";
+import { monthPercentile, worstReward, zScore } from "@/lib/deskStats";
 import { needsDailyChart } from "@/lib/dailyChart";
 import { allCurves, presentMarkets, type MarketView } from "@/lib/marketModel";
 import { fetchCurve, readApiJson } from "@/lib/clientCache";
@@ -24,6 +25,17 @@ import { QUOTE_POLL_MS } from "@/lib/cachePolicy";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const COMPARE_COLORS = ["#ff8a65", "#4fc3f7", "#ce93d8"];
+const COT_OF: Record<string, string> = {
+  wheat: "cot-wheat",
+  corn: "cot-corn",
+  cocoa: "cot-cocoa",
+  "us-cocoa": "cot-cocoa",
+  sugar: "cot-sugar",
+  "sugar-11": "cot-sugar",
+  soybeans: "cot-soy",
+  soyoil: "cot-soy",
+  ttf: "ttf-cot",
+};
 const TFS: Timeframe[] = ["15m", "1h", "1d", "1w"];
 
 function coerceDaily(layout: DeskLayout): DeskLayout {
@@ -186,6 +198,17 @@ export function ChartWorkspace() {
     && (payload.warnings ?? []).some((warning) => /IG did not|IG returned no|Showing the free/i.test(warning)),
   );
   const chartError = snap?.error ?? null;
+  const [helpOn, setHelpOn] = useState(false);
+  const [cotOn, setCotOn] = useState(false);
+  const [cotSeries, setCotSeries] = useState<{ name: string; bars: { time: number; close: number }[] } | null>(null);
+  const [newsTimes, setNewsTimes] = useState<number[]>([]);
+  const expirySoon = (() => {
+    const expiry = viewModel?.contract?.expiry;
+    if (!expiry) return null;
+    const days = Math.round((Date.parse(`${expiry}T00:00:00Z`) - Date.now()) / 86_400_000);
+    if (days < 0 || days > 21) return null;
+    return `${viewModel?.contractLabel ?? "This contract"} expires ${expiry} (${days} days). First notice can be earlier than the exchange expiry.`;
+  })();
   const repeatedVolume = (() => {
     const bars = payload?.bars;
     if (!bars || bars.length < 2) return null;
@@ -201,6 +224,78 @@ export function ChartWorkspace() {
   const changeDrawings = useCallback((next: Drawing[]) => {
     paneRefs.current[activeRef.current]?.setDrawings(next);
   }, []);
+
+  useEffect(() => {
+    setHelpOn(localStorage.getItem("mm-charts:help") !== "off");
+  }, []);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch(`/api/news?market=${encodeURIComponent(marketId)}`, { signal: ctrl.signal })
+      .then(async (res) => (res.ok ? res.json() : { items: [] }))
+      .then((body: { items?: { time: number }[] }) => setNewsTimes((body.items ?? []).map((item) => item.time).slice(0, 12)))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [marketId]);
+
+  useEffect(() => {
+    const id = COT_OF[marketId];
+    if (!cotOn || !id) {
+      setCotSeries(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    const symbol = listed.find((row) => row.id === id)?.ticker ?? id;
+    fetch(`/api/ohlc?ticker=${encodeURIComponent(symbol)}&timeframe=1w&bars=120&source=free`, { signal: ctrl.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("COT is not stored");
+        return res.json() as Promise<{ bars?: { time: number; close: number }[]; name?: string }>;
+      })
+      .then((body) => setCotSeries({ name: body.name || "COT", bars: (body.bars ?? []).map((bar) => ({ time: bar.time, close: bar.close })) }))
+      .catch(() => setCotSeries(null));
+    return () => ctrl.abort();
+  }, [cotOn, marketId, listed]);
+
+  function saveChartImage() {
+    const canvas = document.querySelector(".chart-grid canvas") as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const footer = 36;
+    const shot = document.createElement("canvas");
+    shot.width = canvas.width;
+    shot.height = canvas.height + footer;
+    const ctx = shot.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#0e1117";
+    ctx.fillRect(0, 0, shot.width, shot.height);
+    ctx.drawImage(canvas, 0, 0);
+    ctx.fillStyle = "#d7dde6";
+    ctx.font = "14px sans-serif";
+    const idea = trade
+      ? ` entry ${trade.entryLow ?? ""}–${trade.entryHigh ?? ""} stop ${trade.stop ?? ""} t1 ${trade.t1 ?? ""} t2 ${trade.t2 ?? ""}`
+      : "";
+    ctx.fillText(`${viewModel?.name ?? marketId} · ${payload?.source ?? ""}${idea}`.slice(0, 180), 8, canvas.height + 24);
+    const link = document.createElement("a");
+    link.href = shot.toDataURL("image/png");
+    link.download = `${marketId}.png`;
+    link.click();
+  }
+
+  function exportDrawings() {
+    const blob = new Blob([JSON.stringify({ version: 3, marketId, drawings }, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${marketId}-drawings.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  function importDrawings(file: File) {
+    file.text().then((text) => {
+      const body = JSON.parse(text) as { drawings?: Drawing[] };
+      if (!Array.isArray(body.drawings)) return;
+      changeDrawings(body.drawings);
+    }).catch(() => setStatus("That file is not a drawing export."));
+  }
 
   useEffect(() => {
     if (!hydrated || view !== "curve" || layoutShown !== 1) return;
@@ -409,6 +504,13 @@ export function ChartWorkspace() {
               {monthLabel ? <span> · {monthLabel}</span> : null}
               {seriesMode === "continuous" ? <span> · continuous</span> : null}
             </h1>
+            {helpOn && (
+              <p className="source-line hint">
+                Pick a market, then a range. The pencil opens the drawing tools.
+                <button type="button" onClick={() => { localStorage.setItem("mm-charts:help", "off"); setHelpOn(false); }}>Hide</button>
+              </p>
+            )}
+            {expirySoon && <p className="source-line hint">{expirySoon}</p>}
             <p className="ticker-line">
               <span className="mono">{readableTicker(shownTicker)}</span>
               {headerUnit ? ` · ${headerUnit}` : ""}
@@ -474,6 +576,15 @@ export function ChartWorkspace() {
           {ticker && (
             <a className="toggle" href={`/api/ohlc?ticker=${encodeURIComponent(ticker)}&timeframe=${timeframe}&bars=800&format=csv`}>Export CSV</a>
           )}
+          <button type="button" className="toggle" onClick={saveChartImage}>Save image</button>
+          <button type="button" className="toggle" onClick={exportDrawings}>Export drawings</button>
+          <label className="toggle">
+            Import
+            <input type="file" accept="application/json" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) importDrawings(file); e.target.value = ""; }} />
+          </label>
+          {COT_OF[marketId] && (
+            <button type="button" className={`toggle ${cotOn ? "on" : ""}`} onClick={() => setCotOn((on) => !on)}>COT</button>
+          )}
           {viewModel?.igEpic && (
             <div className="seg" aria-label="Data source">
               <button className={(pane.source || "auto") === "auto" ? "on" : ""} type="button" onClick={() => updateActive({ source: "auto" })}>Auto</button>
@@ -530,6 +641,7 @@ export function ChartWorkspace() {
                     ["macd", "MACD 12, 26, 9"],
                     ["ichimoku", "Ichimoku"],
                     ["divergence", "RSI / stoch divergence"],
+                    ["session", "Previous settle, high, low, VWAP"],
                   ] as [keyof IndicatorToggles, string][]
                 ).map(([key, label]) => (
                   <label key={key}>
@@ -687,13 +799,15 @@ export function ChartWorkspace() {
                     settings={desk.panes[index]}
                     paneId={String(index)}
                     solo={layoutShown === 1}
-                    toolsOpen={drawOpen(chrome, layoutShown, String(index))}
                     onToggleTools={() => {
                       const id = String(index);
                       saveChrome(setPaneDraw(chrome, layoutShown, id, !drawOpen(chrome, layoutShown, id)));
                     }}
                     notesOpen={chrome.notes}
                     compact={layoutShown >= 6}
+                    newsTimes={index === desk.active ? newsTimes : []}
+                    cot={index === desk.active && cotOn ? cotSeries : null}
+                    toolsOpen={narrow ? chrome.draw["1"] === true : drawOpen(chrome, layoutShown, String(index))}
                     active={index === desk.active}
                     compare={compare}
                     listed={listed}
@@ -794,6 +908,13 @@ function Inspector(props: {
 }) {
   const t = props.trade;
   const rr = t ? riskReward(t) : null;
+  const [pounds, setPounds] = useState<number | null>(null);
+  const worst = t && t.entryLow != null && t.entryHigh != null && t.stop != null
+    ? worstReward({ direction: t.direction, entryLow: t.entryLow, entryHigh: t.entryHigh, stop: t.stop, t1: t.t1, t2: t.t2 })
+    : null;
+  const closes = props.payload?.bars.map((bar) => bar.close) ?? [];
+  const score = zScore(closes);
+  const season = monthPercentile(props.payload?.bars ?? []);
   const atr = props.bar?.atr14 ?? null;
   function patch(partial: Partial<TradeDrawing>) {
     if (!t) return;
@@ -806,6 +927,8 @@ function Inspector(props: {
       {props.bar ? (
         <dl>
           <dt>ATR(14)</dt><dd>{fmt(atr, props.decimals)}{props.payload?.units ? ` ${props.payload.units}` : ""}</dd>
+          {score != null && <><dt>Z-score</dt><dd>{score.toFixed(2)} over this window</dd></>}
+          {season && <><dt>This month</dt><dd>{season.percentile}th percentile of {season.samples} earlier years ({fmt(season.low, props.decimals)}–{fmt(season.high, props.decimals)})</dd></>}
           {props.payload?.sma200Daily != null && <><dt>200-day SMA</dt><dd>{fmt(props.payload.sma200Daily, props.decimals)}</dd></>}
           <dt>RSI(14)</dt><dd>{props.bar.rsi14 == null ? "n/a" : props.bar.rsi14.toFixed(1)}</dd>
           <dt>Stoch %K / %D</dt><dd>{props.bar.stochK == null ? "n/a" : `${props.bar.stochK.toFixed(1)} / ${props.bar.stochD?.toFixed(1)}`}</dd>
@@ -836,6 +959,14 @@ function Inspector(props: {
               {atr && !rr.directionError ? ` · stop ${(rr.risk / atr).toFixed(2)}× ATR (${props.payload?.units ?? "chart units"})` : ""}
             </p>
           )}
+          {worst && !rr?.directionError && (
+            <p className="rr">
+              Worst fill {fmt(worst.fill, props.decimals)} · risk {fmt(worst.risk, props.decimals)}
+              {worst.rr1 != null ? ` · R/R T1 ${worst.rr1.toFixed(2)}` : ""}
+              {pounds != null ? ` · £${fmt(worst.risk * pounds, 2)} at £${fmt(pounds, 2)}/point` : ""}
+            </p>
+          )}
+          {t && <Num label="£ per point" value={pounds} onChange={setPounds} />}
           {rr?.directionError && <p className="rr">{rr.directionError}</p>}
           <p className="badge-note">{t.direction === "context" ? "Context — levels only, no long/short label." : t.direction === "long" ? "Long idea" : "Short idea"}</p>
         </div>

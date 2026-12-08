@@ -61,6 +61,8 @@ interface Props {
   notesOpen: boolean;
   /** Six-up layout: keep the price plot larger than the indicator strips. */
   compact?: boolean;
+  newsTimes?: number[];
+  cot?: { name: string; bars: { time: number; close: number }[] } | null;
 }
 
 function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
@@ -357,6 +359,8 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
             onSyncTime={props.active ? props.onSyncTime : undefined}
             onSyncRange={props.onSyncRange}
             compact={props.compact}
+            newsTimes={props.newsTimes}
+            cot={props.cot}
             rangePreset={settings.range}
             onManualRange={() => {
               if (settings.range) props.onManualRange();
