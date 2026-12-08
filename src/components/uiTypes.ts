@@ -15,19 +15,22 @@ export interface IndicatorToggles {
   macd: boolean;
   ichimoku: boolean;
   divergence: boolean;
+  /** Previous settle, session high and low, and VWAP when the bar has volume. */
+  session: boolean;
 }
 
 export const DEFAULT_TOGGLES: IndicatorToggles = {
   sma20: true,
-  sma50: true,
-  sma200: true,
-  sma200day: true,
-  bb: true,
-  rsi: true,
-  stoch: true,
+  sma50: false,
+  sma200: false,
+  sma200day: false,
+  bb: false,
+  rsi: false,
+  stoch: false,
   macd: false,
   ichimoku: false,
   divergence: false,
+  session: true,
 };
 
 export const TOOL_HINT: Record<Tool, string> = {

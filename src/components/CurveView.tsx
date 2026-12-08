@@ -22,7 +22,7 @@ export function CurveView({ data }: { data: CurveResponse }) {
         <div className="spreads">
           {data.spreads.map((s) => (
             <div key={s.label} className={`spread ${s.structure ?? "na"}`}>
-              <span className="spread-k">{s.label}</span>
+              <span className="spread-k">Calendar spread {s.label}</span>
               <strong>{s.value == null ? "n/a" : formatPrice(s.value, data.decimals)}</strong>
               <span>{s.value == null ? s.reason : `${s.structure} · ${s.from} − ${s.to}`}</span>
             </div>
