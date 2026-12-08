@@ -1,5 +1,6 @@
 "use client";
 
+import { dedupeXForAllMarkets } from "@/lib/xIngest";
 import { formatLondon } from "@/lib/time";
 import { useEffect, useMemo, useState } from "react";
 
@@ -40,12 +41,12 @@ export function NewsView(props: { marketId: string }) {
     }
     return [...names].sort();
   }, [file.items, market]);
-  const items = file.items.filter((item) => {
+  const items = dedupeXForAllMarkets(file.items.filter((item) => {
     if (market && item.marketId !== market) return false;
     if (source && item.source !== source) return false;
     if (q && !`${item.title} ${item.snippet} ${item.source}`.toLowerCase().includes(q.toLowerCase())) return false;
     return true;
-  });
+  }), !market);
   return (
     <section className="news-view">
       <header className="news-bar">

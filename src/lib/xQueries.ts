@@ -19,22 +19,22 @@ export const X_QUERY_GROUPS: XQueryGroup[] = [
   },
   {
     key: "products",
-    query: search('(gasoil OR diesel OR gasoline OR "jet fuel" OR "heating oil") (from:Reuters OR from:Bloomberg OR from:Platts OR from:ArgusMedia OR from:spglobalCI OR from:JavierBlas)'),
+    query: search('(gasoil OR diesel OR gasoline OR "jet fuel" OR "heating oil" OR "refined products") (from:Reuters OR from:ReutersCommods OR from:Bloomberg OR from:Platts OR from:ArgusMedia OR from:SPGlobalCI OR from:ICIS OR from:energyaspects OR from:JavierBlas OR min_faves:20)'),
     markets: ["brent", "wti"],
   },
   {
     key: "euro-gas",
-    query: search('(TTF OR NBP OR "gas storage" OR "European gas" OR "UK gas") (from:Reuters OR from:Bloomberg OR from:ICISenergy OR from:ArgusMedia OR from:EIAgov OR from:IEA OR from:JavierBlas)'),
+    query: search('(TTF OR NBP OR "gas storage" OR "European gas" OR "UK gas" OR "Dutch gas") (from:Reuters OR from:ReutersUK OR from:Bloomberg OR from:ICISenergy OR from:ICIS OR from:ArgusMedia OR from:Montel_News OR from:energyaspects OR from:IEA OR from:GIEEurope OR from:ACERenergy OR from:JavierBlas OR min_faves:20)'),
     markets: ["ttf", "nl-gas", "ttf-cot", "nbp", "nbp-mmbtu", "eu-storage"],
   },
   {
     key: "power",
-    query: search('("power price" OR baseload OR "day-ahead") (UK OR German OR Germany) (from:Reuters OR from:Bloomberg OR from:business)'),
+    query: search('("power price" OR "power prices" OR baseload OR "day-ahead" OR "day ahead" OR "electricity price") (from:Montel_News OR from:energyaspects OR from:Reuters OR from:Bloomberg OR from:FT OR from:business OR from:IEA OR from:ACERenergy OR min_faves:20)'),
     markets: ["de-power", "de-baseload", "uk-power"],
   },
   {
     key: "wheat",
-    query: search('(wheat OR "feed wheat" OR corn OR maize) (from:Reuters OR from:Bloomberg OR from:USDA OR from:business OR from:FT)'),
+    query: search('(wheat OR "feed wheat" OR corn OR maize) (from:Reuters OR from:ReutersCommods OR from:Bloomberg OR from:USDA OR from:AgriCensus OR from:AHDB_Cereals OR from:IGrainsCouncil OR from:FAO OR from:FT OR min_faves:20)'),
     markets: ["wheat", "uk-wheat", "matif-wheat", "cot-wheat", "corn", "matif-corn", "cot-corn"],
   },
   {
@@ -44,17 +44,17 @@ export const X_QUERY_GROUPS: XQueryGroup[] = [
   },
   {
     key: "softs",
-    query: search('(cocoa OR sugar OR arabica OR robusta OR coffee) (from:Reuters OR from:Bloomberg OR from:ReutersCommods OR from:business)'),
+    query: search('(cocoa OR sugar OR arabica OR robusta OR coffee) (from:Reuters OR from:ReutersCommods OR from:Bloomberg OR from:FT OR from:AgriCensus OR from:business OR from:WSJmarkets OR min_faves:20)'),
     markets: ["cocoa", "us-cocoa", "cot-cocoa", "ice-cocoa-cot", "sugar", "sugar-11", "whprem", "cot-sugar", "ice-sugar-cot", "arabica", "robusta"],
   },
   {
     key: "ferts",
-    query: search('(urea OR potash OR DAP OR fertilizer) (from:ArgusMedia OR from:ICISenergy OR from:Reuters OR from:Bloomberg OR from:Platts)'),
+    query: search('(urea OR potash OR DAP OR phosphate OR fertilizer OR fertiliser) (from:ArgusMedia OR from:ICIS OR from:ICISenergy OR from:FastMarkets OR from:Reuters OR from:ReutersCommods OR from:Platts OR from:SPGlobalCI OR from:Bloomberg OR min_faves:20)'),
     markets: ["urea", "urea-monthly", "urea-cbot", "dap", "dap-monthly", "mop", "mop-gb"],
   },
   {
     key: "fx",
-    query: search('(sterling OR "GBP/USD" OR "EUR/USD" OR cable) (from:Reuters OR from:Bloomberg OR from:business OR from:FT OR from:WSJ)'),
+    query: search('(sterling OR cable OR "GBP/USD" OR "EUR/USD" OR "pound dollar" OR forex) (from:Reuters OR from:ReutersBiz OR from:Bloomberg OR from:FT OR from:WSJmarkets OR from:fxstreetnews OR from:LiveSquawk OR from:FirstSquawk OR from:DeItaone OR from:zerohedge OR min_faves:20)'),
     markets: ["gbpusd", "gbpeur", "gbpzar", "gbpsek", "eurusd"],
   },
   {
@@ -79,7 +79,7 @@ export const X_QUERY_GROUPS: XQueryGroup[] = [
   },
   {
     key: "pulp",
-    query: search('(pulp OR containerboard) (from:Reuters OR from:Bloomberg)'),
+    query: search('(pulp OR containerboard OR "recycled paper" OR "packaging prices") (from:Reuters OR from:Bloomberg OR from:FastMarkets OR from:FT OR from:WSJmarkets OR min_faves:20)'),
     markets: ["occ", "pulp"],
   },
 ];
