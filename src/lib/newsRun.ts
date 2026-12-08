@@ -32,16 +32,22 @@ export async function runNewsShard(shard: number, now = new Date()): Promise<New
   const fresh: NewsItem[] = [];
   const failed = new Set<string>();
   let fetched = 0;
-  for (const feed of feeds) {
-    subrequests += 1;
+  const pages = await Promise.all(feeds.map(async (feed) => {
     try {
-      const got = await fetchRss(feed);
-      parseMs += got.parseMs;
-      fetched += 1;
-      fresh.push(...assignFeed(feed, got.items));
+      return { feed, got: await fetchRss(feed), ok: true as const };
     } catch {
-      for (const market of feed.markets) failed.add(market.id);
+      return { feed, got: null, ok: false as const };
     }
+  }));
+  subrequests += feeds.length;
+  for (const page of pages) {
+    if (!page.ok || !page.got) {
+      for (const market of page.feed.markets) failed.add(market.id);
+      continue;
+    }
+    parseMs += page.got.parseMs;
+    fetched += 1;
+    fresh.push(...assignFeed(page.feed, page.got.items));
   }
   let ig = previous.ig ?? null;
   if (shard === 0 && (!ig || now.getTime() / 1000 - ig.at > IG_AGAIN_SEC)) {
