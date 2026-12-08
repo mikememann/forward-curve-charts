@@ -186,6 +186,14 @@ export function ChartWorkspace() {
     && (payload.warnings ?? []).some((warning) => /IG did not|IG returned no|Showing the free/i.test(warning)),
   );
   const chartError = snap?.error ?? null;
+  const repeatedVolume = (() => {
+    const bars = payload?.bars;
+    if (!bars || bars.length < 2) return null;
+    const previous = bars[bars.length - 2];
+    const last = bars[bars.length - 1];
+    if (previous.volume > 0 && previous.volume === last.volume && last.time - previous.time <= 4 * 86400) return previous.volume;
+    return null;
+  })();
   const hover = snap?.hover ?? null;
   const drawings = snap?.drawings ?? [];
   const curveLoading = view === "curve" && layoutShown === 1 && !bigCurve && !bigCurveError;
@@ -402,7 +410,7 @@ export function ChartWorkspace() {
               {seriesMode === "continuous" ? <span> · continuous</span> : null}
             </h1>
             <p className="ticker-line">
-              <span className="mono">{ticker}</span>
+              <span className="mono">{readableTicker(shownTicker)}</span>
               {headerUnit ? ` · ${headerUnit}` : ""}
               {headerSource ? ` · ${headerSource}` : ""}
               {viewModel?.pence && payload?.priceSource !== "ig" ? " · pence, not pounds" : ""}
@@ -463,6 +471,9 @@ export function ChartWorkspace() {
             ))}
           </div>
           <button className={`toggle ${logScale ? "on" : ""}`} type="button" onClick={() => setLogScale((v) => !v)}>Log</button>
+          {ticker && (
+            <a className="toggle" href={`/api/ohlc?ticker=${encodeURIComponent(ticker)}&timeframe=${timeframe}&bars=800&format=csv`}>Export CSV</a>
+          )}
           {viewModel?.igEpic && (
             <div className="seg" aria-label="Data source">
               <button className={(pane.source || "auto") === "auto" ? "on" : ""} type="button" onClick={() => updateActive({ source: "auto" })}>Auto</button>
@@ -647,6 +658,9 @@ export function ChartWorkspace() {
               </>
             )}
             {layoutShown === 1 && status && <p className="source-line hint">{status}</p>}
+            {layoutShown === 1 && repeatedVolume && (
+              <p className="source-line hint">The last two sessions report the same volume ({repeatedVolume}). The feed repeated it.</p>
+            )}
             {layoutShown === 1 && showingThis && bar && (
               <div className="legend-strip">
                 <span>O {fmt(bar.open, decimals)}</span>
@@ -861,8 +875,26 @@ function Num({ label, value, onChange }: { label: string; value: number | null; 
   );
 }
 
+function roundLevel(price: number): string {
+  const abs = Math.abs(price);
+  const places = abs >= 100 ? 2 : abs >= 1 ? 4 : 5;
+  return price.toFixed(places);
+}
+
+function readableTicker(ticker: string): string {
+  const names: Record<string, string> = {
+    "ICE:C": "London cocoa",
+    "ICE:W": "London sugar",
+    "ICE:NBP": "NBP",
+    "ICE:T": "UK wheat",
+    "ICE:RC": "Robusta",
+  };
+  if (names[ticker]) return names[ticker];
+  return ticker.startsWith("ICE:") ? ticker.slice(4) : ticker;
+}
+
 function drawingLabel(d: Drawing): string {
-  if (d.type === "hline") return `Level ${d.price}`;
+  if (d.type === "hline") return `Level ${roundLevel(d.price)}`;
   if (d.type === "trend") return d.extend ? "Trendline, extended" : "Trendline";
   if (d.type === "channel") return "Channel";
   if (d.type === "fib") return "Fibonacci";

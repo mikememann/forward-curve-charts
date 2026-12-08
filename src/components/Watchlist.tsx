@@ -2,7 +2,7 @@
 
 import { GROUPS, type UnavailableSeries } from "@/config/markets";
 import { formatChange, formatPct, formatPrice } from "@/lib/format";
-import { formatAge } from "@/lib/time";
+import { formatAge, formatLondon } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 import type { MarketView } from "@/lib/marketModel";
 import { WATCHLIST_POLL_MS } from "@/lib/cachePolicy";
@@ -10,6 +10,20 @@ import { marketIdForEpic } from "@/lib/igEpic";
 import { watchlistMatches } from "@/lib/watchlistFilter";
 import { IG_GROUP, WATCH_ORDER_KEY, moveBy, orderByKey, orderedIds, readWatchOrder, reorderList, type WatchOrder } from "@/lib/watchOrder";
 import { useEffect, useRef, useState } from "react";
+
+function deskHits(query: string, markets: MarketView[]): { symbol: string; name: string; type: string; exchange: string; marketId: string }[] {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return markets.filter((market) => {
+    const hay = `${market.name} ${market.id} ${market.ticker} ${market.ric ?? ""}`.toLowerCase();
+    return tokens.every((token) => hay.includes(token));
+  }).slice(0, 6).map((market) => ({
+    symbol: market.ticker,
+    name: market.name,
+    type: "desk",
+    exchange: "Chart Desk",
+    marketId: market.id,
+  }));
+}
 
 export interface CustomSymbol {
   ticker: string;
@@ -34,8 +48,9 @@ interface Props {
 export function Watchlist(props: Props) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("");
-  const [hits, setHits] = useState<{ symbol: string; name: string; type: string; exchange: string }[]>([]);
+  const [hits, setHits] = useState<{ symbol: string; name: string; type: string; exchange: string; marketId?: string }[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
   const [igNote, setIgNote] = useState<string | null>(null);
   const [igAsOf, setIgAsOf] = useState<string | null>(null);
   const [igRows, setIgRows] = useState<{ epic: string; id: string; name: string; sub: string; bid: number | null; offer: number | null }[]>([]);
@@ -107,27 +122,34 @@ export function Watchlist(props: Props) {
       setSearchError(null);
       return;
     }
+    const local = deskHits(query, props.markets);
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
+      setSearching(true);
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: ctrl.signal });
         const body = (await res.json()) as { results?: typeof hits; error?: string };
         if (!res.ok) {
-          setSearchError(body.error || "Search failed");
-          setHits([]);
+          setHits(local);
+          setSearchError(local.length ? null : body.error || "Search failed");
           return;
         }
+        const remote = (body.results ?? []).filter((row) => !local.some((item) => item.symbol === row.symbol));
         setSearchError(null);
-        setHits(body.results ?? []);
+        setHits([...local, ...remote]);
       } catch (e) {
-        if ((e as Error).name !== "AbortError") setSearchError("Search failed");
+        if ((e as Error).name === "AbortError") return;
+        setHits(local);
+        setSearchError(local.length ? null : "Search failed");
+      } finally {
+        if (!ctrl.signal.aborted) setSearching(false);
       }
     }, 250);
     return () => {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [q]);
+  }, [q, props.markets]);
 
   const [spreadName, setSpreadName] = useState("");
   const [spreadFormula, setSpreadFormula] = useState("");
@@ -313,7 +335,7 @@ export function Watchlist(props: Props) {
                   )}
                 </div>
                 {!filtering && !closed[block.group] && igNote && <p className="wl-sub" style={{ padding: "6px 12px" }}>{igNote}</p>}
-                {!filtering && !closed[block.group] && igAsOf && <p className="wl-sub" style={{ padding: "0 12px 6px" }}>IG quotes as of {igAsOf.slice(11, 16)} UTC</p>}
+                {!filtering && !closed[block.group] && igAsOf && <p className="wl-sub" style={{ padding: "0 12px 6px" }}>IG quotes as of {formatLondon(Math.floor(Date.parse(igAsOf) / 1000))} UK</p>}
                 {(!closed[block.group] || filtering) && igShown.map((row) => (
                   <div
                     key={row.epic}
@@ -522,7 +544,8 @@ export function Watchlist(props: Props) {
         className="search"
         onSubmit={(e) => {
           e.preventDefault();
-          if (hits[0]) props.onAdd({ ticker: hits[0].symbol, name: hits[0].name });
+          if (hits[0]?.marketId) props.onSelect(hits[0].marketId);
+          else if (hits[0]) props.onAdd({ ticker: hits[0].symbol, name: hits[0].name });
           setQ("");
         }}
       >
@@ -535,6 +558,7 @@ export function Watchlist(props: Props) {
           autoComplete="off"
         />
         {searchError && <p className="search-error">{searchError}</p>}
+        {q.trim().length >= 2 && !searching && !searchError && hits.length === 0 && <p className="search-error">No results</p>}
         {hits.length > 0 && (
           <ul>
             {hits.map((h) => (
@@ -542,7 +566,8 @@ export function Watchlist(props: Props) {
                 <button
                   type="button"
                   onClick={() => {
-                    props.onAdd({ ticker: h.symbol, name: h.name });
+                    if (h.marketId) props.onSelect(h.marketId);
+                    else props.onAdd({ ticker: h.symbol, name: h.name });
                     setQ("");
                     setHits([]);
                   }}
