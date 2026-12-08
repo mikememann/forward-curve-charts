@@ -1,6 +1,6 @@
 import "server-only";
 import { listStoredKeys, readStoredJson, readStoredRaw, writeStoredJson, writeStoredRaw } from "@/lib/barStore";
-import { chartReadyJson, readyKey, sma200 } from "@/lib/chartReady";
+import { bucketWeekly, chartReadyJson, readyKey, sma200, weeklyReadyKey } from "@/lib/chartReady";
 import { loadEuronextContracts, type EnxSymbol } from "@/lib/euronext";
 import { CLOSE_ONLY_NOTE } from "@/lib/history";
 import { historyStarts } from "@/lib/palmSnapshot";
@@ -247,6 +247,31 @@ export async function writeChartReady(marketId: string, ticker: string, rows?: n
     iceStrip: "front",
   }, compact);
   await writeStoredRaw(key, text);
+  const weeklyHeader = {
+    ticker,
+    marketId,
+    name: market?.name ?? marketId,
+    currency: null,
+    units: market?.units ?? null,
+    pence: Boolean(market?.pence),
+    instrumentName: market?.contractLabel ?? ticker,
+    exchange: market?.sourceKind === "ice" ? "ICE Futures Europe" : null,
+    contractLabel: market?.continuous && market.continuous.toUpperCase() === ticker.toUpperCase() ? null : market?.contractLabel ?? ticker,
+    continuous: Boolean(market?.continuous && market.continuous.toUpperCase() === ticker.toUpperCase()),
+    proxyNote: market?.proxyNote ?? null,
+    infoNote: market?.infoNote ?? null,
+    exactness: market?.exactness ?? null,
+    licence: market?.licence ?? null,
+    attribution: market?.attribution ?? null,
+    source: meta?.source || (market?.sourceKind === "fred" ? "FRED" : market?.sourceKind === "ice" ? "ICE" : "Yahoo Finance"),
+    delayNote: delayNoteFor(market?.assetClass ?? null, Boolean(market?.fxClose22)),
+    warnings,
+    sma200Daily: sma200(compact),
+    fetchedAt: new Date().toISOString(),
+    iceContracts,
+    iceStrip: "front",
+  };
+  await writeStoredRaw(weeklyReadyKey(id), chartReadyJson(weeklyHeader, bucketWeekly(compact), "1w"));
   return true;
 }
 

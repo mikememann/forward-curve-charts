@@ -13,7 +13,10 @@ import { previousFromChange } from "@/lib/format";
 import { delayNoteFor, presentMarkets, type MarketView } from "@/lib/marketModel";
 import { formatLondon, fxSessionReference, isStaleQuote } from "@/lib/time";
 import type { Quote } from "@/lib/types";
+import { readStoredRaw, writeStoredRaw } from "@/lib/barStore";
 import { yahooChart, YahooError } from "@/lib/yahoo";
+
+export const QUOTE_SNAPSHOT = "quotes:v1";
 
 export async function loadQuotes(extraTickers: string[] = [], page?: { offset: number; limit: number }): Promise<{ quotes: Quote[]; total: number; more: boolean }> {
   const views = presentMarkets();
@@ -355,6 +358,34 @@ function iceFallbackView(view: MarketView): MarketView {
     exactness: "proxy",
     delayNote: "Monthly IMF average.",
   };
+}
+
+/** One symbol per call. The watchlist reads the stored snapshot instead of calling Yahoo itself. */
+export async function refreshQuoteSnapshot(step: number): Promise<{ step: number; id: string; stored: number; total: number }> {
+  const views = presentMarkets();
+  const index = ((step % views.length) + views.length) % views.length;
+  const view = views[index];
+  const quote = await quoteForView(view);
+  const previous = await readStoredRaw(QUOTE_SNAPSHOT);
+  let quotes: Quote[] = [];
+  if (previous && previous.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(previous) as { quotes?: Quote[] };
+      if (Array.isArray(parsed.quotes)) quotes = parsed.quotes.filter((row) => row.id !== quote.id);
+    } catch {
+      quotes = [];
+    }
+  }
+  quotes.push(quote);
+  const body = {
+    source: "Yahoo Finance",
+    fetchedAt: new Date().toISOString(),
+    quotes,
+    total: views.length,
+    more: false,
+  };
+  await writeStoredRaw(QUOTE_SNAPSHOT, JSON.stringify(body));
+  return { step: index, id: quote.id, stored: quotes.length, total: views.length };
 }
 
 function blank(view: MarketView, error: string): Quote {

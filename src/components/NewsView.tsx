@@ -125,7 +125,7 @@ function useNews(marketId: string | null): NewsFile & { loading: boolean; error:
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const ctrl = new AbortController();
-    const query = marketId ? `?market=${encodeURIComponent(marketId)}` : "";
+    const query = marketId ? `?market=${encodeURIComponent(marketId)}` : "?limit=40";
     setLoading(true);
     fetch(`/api/news${query}`, { signal: ctrl.signal })
       .then(async (res) => {

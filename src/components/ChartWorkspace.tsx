@@ -196,25 +196,18 @@ export function ChartWorkspace() {
     let timer = 0;
     let last = 0;
     const extras = custom.map((c) => c.ticker).join(",");
-    async function load(full: boolean) {
+    async function load() {
       last = Date.now();
       try {
+        const params = new URLSearchParams({ v: "2" });
+        if (extras) params.set("extra", extras);
+        const res = await fetch(`/api/quotes?${params}`);
+        if (!res.ok) return;
+        const body = (await res.json()) as { quotes?: Quote[] };
+        if (stop || !body.quotes) return;
         const map: Record<string, Quote> = {};
-        let offset = 0;
-        let more = true;
-        const cap = full ? 200 : 16;
-        while (more && offset < cap) {
-          const params = new URLSearchParams({ offset: String(offset), limit: "4" });
-          if (offset === 0 && extras) params.set("extra", extras);
-          const res = await fetch(`/api/quotes?${params}`);
-          offset += 4;
-          if (!res.ok) continue;
-          const body = (await res.json()) as { quotes?: Quote[]; more?: boolean; fetchedAt?: string };
-          if (stop || !body.quotes) continue;
-          for (const q of body.quotes) map[q.id] = q;
-          setQuotes({ ...map });
-          more = Boolean(body.more);
-        }
+        for (const q of body.quotes) map[q.id] = q;
+        setQuotes(map);
       } catch {
         /* leave the previous quotes; rows show an error only when the API returns one */
       }
@@ -222,12 +215,12 @@ export function ChartWorkspace() {
     const arm = () => {
       window.clearInterval(timer);
       if (document.hidden) return;
-      if (Date.now() - last >= QUOTE_POLL_MS) void load(true);
+      if (Date.now() - last >= QUOTE_POLL_MS) void load();
       timer = window.setInterval(() => {
-        if (!document.hidden) void load(true);
+        if (!document.hidden) void load();
       }, QUOTE_POLL_MS);
     };
-    const first = window.setTimeout(() => void load(false), 3000);
+    const first = window.setTimeout(() => void load(), 3000);
     document.addEventListener("visibilitychange", arm);
     arm();
     return () => {

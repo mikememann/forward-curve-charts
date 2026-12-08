@@ -32,7 +32,6 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
-const inflight = new Map<string, Promise<YahooChart>>();
 
 function ttlFor(interval: string): number {
   if (interval === "1d" || interval === "1wk" || interval === "1mo") return 5 * 60_000;
@@ -127,10 +126,7 @@ export async function yahooDaily(symbol: string, period1: number, period2 = Math
   const key = `${symbol}|1d|${period1}|${period2}`;
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
-  const pending = inflight.get(key);
-  if (pending) return pending;
-  const job = (async () => {
-    let last: unknown;
+  let last: unknown;
     let best: YahooChart | null = null;
     const asked = Math.max(1, period2 - period1);
     for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
@@ -163,21 +159,14 @@ export async function yahooDaily(symbol: string, period1: number, period2 = Math
       cache.set(key, { expires: Date.now() + ttlFor("1d"), value: best });
       return best;
     }
-    throw last instanceof Error ? last : new YahooError("Yahoo Finance request failed", symbol);
-  })().finally(() => inflight.delete(key));
-  inflight.set(key, job);
-  return job;
+  throw last instanceof Error ? last : new YahooError("Yahoo Finance request failed", symbol);
 }
 
 export async function yahooChart(symbol: string, interval: string, range: string): Promise<YahooChart> {
   const key = `${symbol}|${interval}|${range}`;
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
-  const pending = inflight.get(key);
-  if (pending) return pending;
-  const job = yahooChartUncached(symbol, interval, range, key).finally(() => inflight.delete(key));
-  inflight.set(key, job);
-  return job;
+  return yahooChartUncached(symbol, interval, range, key);
 }
 
 async function yahooChartUncached(symbol: string, interval: string, range: string, key: string): Promise<YahooChart> {

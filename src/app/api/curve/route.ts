@@ -2,7 +2,7 @@ import { loadCurve } from "@/lib/curve";
 import { loadEuronextCurve } from "@/lib/euronext";
 import { loadIceBoard, loadIceCurve } from "@/lib/ice";
 import { bad, json } from "@/lib/http";
-import { onCloudflare } from "@/lib/barStore";
+import { onCloudflare, readStoredRaw, writeStoredRaw } from "@/lib/barStore";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { findCurve, findMarket } from "@/lib/marketModel";
 import { NextRequest } from "next/server";
@@ -51,8 +51,29 @@ export async function GET(req: NextRequest) {
     const offset = Math.max(0, Number(req.nextUrl.searchParams.get("offset") ?? "0") || 0);
     const limitRaw = req.nextUrl.searchParams.get("limit");
     const limit = limitRaw == null ? (onCloudflare() ? 4 : 40) : Math.min(8, Math.max(1, Number(limitRaw) || 4));
+    const snap = `curve:v1:${def.id}:${offset}:${limit}`;
+    if (onCloudflare()) {
+      const stored = await readStoredRaw(snap);
+      if (stored && stored.startsWith("{")) {
+        return new Response(stored, {
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "public, max-age=120, s-maxage=3600, stale-while-revalidate=21600",
+            "Access-Control-Allow-Origin": "*",
+          },
+        });
+      }
+    }
     const curve = await loadCurve(def, new Date(), { offset, limit });
-    return json(curve, 200, "curve");
+    const payload = JSON.stringify(curve);
+    if (onCloudflare()) await writeStoredRaw(snap, payload);
+    return new Response(payload, {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "public, max-age=120, s-maxage=3600, stale-while-revalidate=21600",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Couldn't load the curve";
     return json({ error: message, id }, 502);

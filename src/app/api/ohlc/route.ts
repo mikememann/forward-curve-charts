@@ -1,6 +1,6 @@
-import { onCloudflare, readStoredRaw } from "@/lib/barStore";
+import { allowKvWrites, onCloudflare, readStoredRaw, writeStoredRaw } from "@/lib/barStore";
 import { cacheControl, ohlcCacheKind } from "@/lib/cachePolicy";
-import { contractReadyKey, readyKey } from "@/lib/chartReady";
+import { contractReadyKey, readyKey, weeklyReadyKey } from "@/lib/chartReady";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
 import { findMarket } from "@/lib/marketModel";
 import { seriesId } from "@/lib/ohlcStore";
@@ -60,6 +60,21 @@ export async function GET(req: NextRequest) {
       });
     }
   }
+  if (onCloudflare() && timeframe === "1w" && format !== "csv" && !formula && market && source !== "ig" && (!strip || strip === "front")) {
+    const symbols = [ticker, market.ticker, market.continuous ?? ""].filter((symbol, index, all) => symbol && all.indexOf(symbol) === index);
+    for (const symbol of symbols) {
+      const stored = await readStoredRaw(weeklyReadyKey(seriesId(market.id, symbol)));
+      if (stored && stored.startsWith("{")) {
+        return new Response(stored, {
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": cacheControl("daily"),
+            "Access-Control-Allow-Origin": "*",
+          },
+        });
+      }
+    }
+  }
   if (onCloudflare() && timeframe === "1d" && format !== "csv" && !formula && market && source !== "ig" && (!strip || strip === "front")) {
     const symbol = ticker || market.ticker;
     const stored = await readStoredRaw(readyKey(seriesId(market.id, symbol)));
@@ -78,6 +93,11 @@ export async function GET(req: NextRequest) {
   if (!yahooTicker && !market) return bad("unknown market");
   try {
     const payload = await loadOhlc({ ticker, timeframe, bars, market, source, strip });
+    if (onCloudflare() && timeframe === "1w" && format !== "csv" && market) {
+      allowKvWrites(true);
+      const symbol = ticker || market.ticker;
+      await writeStoredRaw(weeklyReadyKey(seriesId(market.id, symbol)), JSON.stringify(payload));
+    }
     if (format === "csv") {
       return new Response(ohlcToCsv(payload), {
         headers: {

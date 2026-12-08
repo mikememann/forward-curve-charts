@@ -1,18 +1,41 @@
 import nextWorker from "../.open-next/worker.js";
 
 const next = nextWorker.default ?? nextWorker;
+/** Bump when the shell HTML changes so a deploy does not keep serving the previous page. */
+const SHELL_VERSION = "2026-12-08-shell";
+
+function isDocument(request, url) {
+  if (request.method !== "GET") return false;
+  if (url.pathname.startsWith("/api") || url.pathname.startsWith("/_next") || url.pathname.startsWith("/cdn-cgi")) return false;
+  if (request.headers.get("rsc") === "1" || url.searchParams.has("_rsc")) return false;
+  const dest = request.headers.get("sec-fetch-dest");
+  return !dest || dest === "document";
+}
+
+function shellRequest(url) {
+  const key = new URL(`${url.origin}${url.pathname || "/"}`);
+  key.searchParams.set("__shell", SHELL_VERSION);
+  return new Request(key.toString(), { method: "GET" });
+}
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const cacheable = request.method === "GET" && url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/cron");
-    if (cacheable) {
-      const hit = await caches.default.match(request);
+    const shell = isDocument(request, url);
+    const cacheKey = shell ? shellRequest(url) : request;
+    if (cacheable || shell) {
+      const hit = await caches.default.match(cacheKey);
       if (hit) return hit;
     }
     const response = await next.fetch(request, env, ctx);
     if (cacheable && response.ok && (response.headers.get("cache-control") || "").includes("s-maxage")) {
       ctx.waitUntil(caches.default.put(request, response.clone()));
+    }
+    if (shell && response.ok && (response.headers.get("content-type") || "").includes("text/html")) {
+      const cached = new Response(response.clone().body, response);
+      cached.headers.set("cache-control", "public, max-age=60, s-maxage=86400");
+      ctx.waitUntil(caches.default.put(cacheKey, cached));
     }
     return response;
   },
@@ -22,6 +45,10 @@ export default {
     const request = new Request(`https://forward-curve-charts.forward-curve.workers.dev${path}`, {
       headers: { "x-cf-cron": "1" },
     });
-    ctx.waitUntil(next.fetch(request, env, ctx));
+    const step = Math.floor(Date.now() / 60_000);
+    const quotes = new Request(`https://forward-curve-charts.forward-curve.workers.dev/api/quotes?fill=1&step=${step}`, {
+      headers: { "x-cf-cron": "1" },
+    });
+    ctx.waitUntil(Promise.all([next.fetch(request, env, ctx), next.fetch(quotes, env, ctx)]));
   },
 };

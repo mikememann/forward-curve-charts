@@ -1,5 +1,5 @@
-import { ChartWorkspace } from "@/components/ChartWorkspace";
+import { ChartApp } from "@/components/ChartApp";
 
 export default function Page() {
-  return <ChartWorkspace />;
+  return <ChartApp />;
 }

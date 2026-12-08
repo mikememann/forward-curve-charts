@@ -16,7 +16,7 @@ export async function loadCurve(def: CurveDef, now = new Date(), page?: { offset
   const contracts = all.slice(offset, offset + limit);
   const more = offset + contracts.length < all.length;
   const nowSec = Math.floor(now.getTime() / 1000);
-  const fetched = await mapPool(contracts, 6, async (c) => {
+  const fetched = await mapPool(contracts, 2, async (c) => {
     try {
       const chart = await yahooChart(c.ticker, "1d", "6mo");
       const bars = bucketBars(chart.bars, "1d");

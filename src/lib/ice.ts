@@ -104,21 +104,13 @@ interface CacheEntry<T> {
 }
 
 const cache = new Map<string, CacheEntry<unknown>>();
-const inflight = new Map<string, Promise<unknown>>();
 
 async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
   if (hit && hit.exp > Date.now()) return hit.value as T;
-  const pending = inflight.get(key);
-  if (pending) return pending as Promise<T>;
-  const job = load()
-    .then((value) => {
-      cache.set(key, { exp: Date.now() + ttlMs, value });
-      return value;
-    })
-    .finally(() => inflight.delete(key));
-  inflight.set(key, job);
-  return job;
+  const value = await load();
+  cache.set(key, { exp: Date.now() + ttlMs, value });
+  return value;
 }
 
 async function iceJson<T>(url: string): Promise<T> {
