@@ -22,6 +22,7 @@ export interface NewsShardResult {
   parseMs: number;
   subrequests: number;
   ig: { status: number; note: string } | null;
+  fails: string[];
 }
 
 export async function runNewsShard(shard: number, now = new Date()): Promise<NewsShardResult> {
@@ -31,17 +32,20 @@ export async function runNewsShard(shard: number, now = new Date()): Promise<New
   let parseMs = 0;
   const fresh: NewsItem[] = [];
   const failed = new Set<string>();
+  const fails: string[] = [];
   let fetched = 0;
   const pages = await Promise.all(feeds.map(async (feed) => {
     try {
-      return { feed, got: await fetchRss(feed), ok: true as const };
-    } catch {
-      return { feed, got: null, ok: false as const };
+      return { feed, got: await fetchRss(feed), ok: true as const, error: "" };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "rss failed";
+      return { feed, got: null, ok: false as const, error: message.slice(0, 40) };
     }
   }));
   subrequests += feeds.length;
   for (const page of pages) {
     if (!page.ok || !page.got) {
+      fails.push(`${page.feed.id}:${page.error}`);
       for (const market of page.feed.markets) failed.add(market.id);
       continue;
     }
@@ -72,6 +76,7 @@ export async function runNewsShard(shard: number, now = new Date()): Promise<New
     parseMs,
     subrequests,
     ig: ig ? { status: ig.status, note: ig.note } : null,
+    fails,
   };
 }
 
@@ -95,7 +100,10 @@ async function readShard(shard: number): Promise<NewsShardFile> {
 async function fetchRss(feed: NewsFeed): Promise<{ items: RssItem[]; parseMs: number }> {
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(`${feed.query} when:14d`)}&hl=en-GB&gl=GB&ceid=GB:en`;
   const res = await fetch(url, {
-    headers: { Accept: "application/rss+xml, application/xml, text/xml", "User-Agent": "MMCharts/1.0" },
+    headers: {
+      Accept: "application/rss+xml, application/xml, text/xml",
+      "User-Agent": "Mozilla/5.0 (compatible; MMCharts/1.0; personal feed reader)",
+    },
     signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`rss ${res.status}`);
