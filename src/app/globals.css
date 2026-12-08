@@ -169,12 +169,23 @@ button.on, .toggle.on { background: #2a3348; color: white; border-color: #3d4b68
   left: 8px;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
   max-width: calc(100% - 16px);
   padding: 4px;
   background: rgba(16, 20, 28, 0.94);
   border: 1px solid var(--line);
   border-radius: 6px;
+}
+.draw-toolbar.collapsed { padding: 2px; gap: 0; }
+.draw-toolbar .draw-toggle {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
 }
 .draw-toolbar button, .draw-toolbar .ink {
   border: 1px solid var(--line);

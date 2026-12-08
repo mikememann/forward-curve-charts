@@ -54,6 +54,11 @@ interface Props {
   onManualRange: () => void;
   /** Single-chart mode already has the big header, so the pane chrome stays out of the way. */
   solo?: boolean;
+  /** Drawing toolbar. Collapsed panes keep the pencil and the drawings. */
+  toolsOpen: boolean;
+  onToggleTools: () => void;
+  /** Licence and source lines under the pane title. */
+  notesOpen: boolean;
 }
 
 function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
@@ -107,6 +112,10 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
     setDrawings(next);
     if (seriesKey) localStorage.setItem(drawingStorageKey(props.paneId, seriesKey), JSON.stringify(next));
   }
+
+  useEffect(() => {
+    if (!props.toolsOpen) setTool("cursor");
+  }, [props.toolsOpen]);
 
   useEffect(() => {
     if (!props.active) return;
@@ -216,14 +225,14 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
         </span>
       </header>
       )}
-      {!props.solo && viewModel?.exactness && <p className="pane-meta">{viewModel.exactness}{viewModel.licence ? ` · ${viewModel.licence}` : ""}</p>}
+      {!props.solo && props.notesOpen && viewModel?.exactness && <p className="pane-meta">{viewModel.exactness}{viewModel.licence ? ` · ${viewModel.licence}` : ""}</p>}
       {!props.solo && (stale || quote?.error || error) && (
         <p className="pane-note warn">
           {quote?.error || error || payload?.staleReason || `No fresh quote. Last updated ${quote?.lastUpdatedLabel ?? ""}.`}
         </p>
       )}
-      {!props.solo && viewModel?.proxyNote && settings.view === "chart" && <p className="pane-note">{viewModel.proxyNote}</p>}
-      {!props.solo && payload?.splice && settings.view === "chart" && <p className="pane-note">{payload.splice.legend}</p>}
+      {!props.solo && props.notesOpen && viewModel?.proxyNote && settings.view === "chart" && <p className="pane-note">{viewModel.proxyNote}</p>}
+      {!props.solo && props.notesOpen && payload?.splice && settings.view === "chart" && <p className="pane-note">{payload.splice.legend}</p>}
       <div className="pane-body">
         {unavailable && (
           <div className="error-state pane-error">
@@ -251,6 +260,11 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
         )}
         {!unavailable && settings.view === "chart" && !error && payload && (
           <DrawToolbar
+            open={props.toolsOpen}
+            onToggle={() => {
+              if (props.toolsOpen) setTool("cursor");
+              props.onToggleTools();
+            }}
             tool={tool}
             magnet={magnet}
             extendRight={extendRight}
@@ -330,6 +344,8 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
 }
 
 function DrawToolbar(props: {
+  open: boolean;
+  onToggle: () => void;
   tool: Tool;
   magnet: boolean;
   extendRight: boolean;
@@ -353,23 +369,43 @@ function DrawToolbar(props: {
     { id: "pitchfork", label: "Fork" },
   ];
   return (
-    <div className="draw-toolbar" role="toolbar" aria-label="Drawing tools" onPointerDown={(e) => e.stopPropagation()}>
-      {tools.map((item) => (
+    <div className={`draw-toolbar${props.open ? "" : " collapsed"}`} role="toolbar" aria-label="Drawing tools" onPointerDown={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        className={`draw-toggle${props.open ? " on" : ""}`}
+        aria-expanded={props.open}
+        title={props.open ? "Hide drawing tools" : "Show drawing tools"}
+        onClick={props.onToggle}
+      >
+        <PencilIcon />
+      </button>
+      {props.open && tools.map((item) => (
         <button key={item.id} type="button" className={props.tool === item.id ? "on" : ""} title={TOOL_HINT[item.id]} onClick={() => props.onTool(item.id)}>
           {item.label}
         </button>
       ))}
-      <button type="button" className={props.magnet ? "on" : ""} title="Snap points to the bar's open, high, low or close" onClick={props.onMagnet}>Magnet</button>
-      {showExtend && (
+      {props.open && <button type="button" className={props.magnet ? "on" : ""} title="Snap points to the bar's open, high, low or close" onClick={props.onMagnet}>Magnet</button>}
+      {props.open && showExtend && (
         <button type="button" className={props.extendRight ? "on" : ""} title="Continue the line to the right" onClick={props.onExtend}>Extend</button>
       )}
-      <label className="ink" title="Colour of the selected drawing, and of the next one">
-        <span className="sr">Colour</span>
-        <input type="color" value={props.ink} aria-label="Drawing colour" onChange={(e) => props.onInk(e.target.value)} />
-      </label>
-      <button type="button" title="Delete the selected drawing" onClick={props.onDelete} disabled={!props.selected}>Bin</button>
-      <button type="button" className={props.armed ? "danger" : ""} title="Remove every drawing on this chart" onClick={props.onClear}>{props.armed ? "Clear?" : "Clear"}</button>
+      {props.open && (
+        <label className="ink" title="Colour of the selected drawing, and of the next one">
+          <span className="sr">Colour</span>
+          <input type="color" value={props.ink} aria-label="Drawing colour" onChange={(e) => props.onInk(e.target.value)} />
+        </label>
+      )}
+      {props.open && <button type="button" title="Delete the selected drawing" onClick={props.onDelete} disabled={!props.selected}>Bin</button>}
+      {props.open && <button type="button" className={props.armed ? "danger" : ""} title="Remove every drawing on this chart" onClick={props.onClear}>{props.armed ? "Clear?" : "Clear"}</button>}
     </div>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <path d="M8.2 1.6 12.4 5.8 4.7 13.5H.5V9.3L8.2 1.6Z" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M7 2.8 11.2 7" stroke="currentColor" strokeWidth="1.2" />
+    </svg>
   );
 }
 
