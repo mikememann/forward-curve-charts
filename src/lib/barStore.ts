@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { barsFromCache, decodeKv } from "@/lib/igParse";
+import { KV_WRITE_CAP, kvWriteAllowed } from "@/lib/kvBudget";
 import type { Bar } from "@/lib/types";
 async function cocoaSeedText(): Promise<{ text: string; value: unknown }> {
   const mod = await import("../../data/ig-archive/CC.D.LCC.USS.IP.json");
@@ -34,6 +35,82 @@ function canWrite(key: string): boolean {
   // The archive backfill is cron-only. Chart caches are small enough to store on a request.
   if (onCloudflare() && (key.startsWith("ig:archive:") || key.startsWith("ohlc:v1:"))) return writes === true;
   if (writes !== null) return writes;
+  return true;
+}
+
+/**
+ * Writes already on the account before this guard shipped.
+ * 8 Dec 2026 was at 614 puts (61% of 1,000) by 14:45 UTC and still climbing
+ * on the backfill, so the rest of that day starts at the cap.
+ */
+const OBSERVED_WRITES: Record<string, number> = { "2026-12-08": KV_WRITE_CAP };
+
+let budgetDay = "";
+let budgetUsed = 0;
+let budgetLoaded = false;
+
+function budgetRequest(day: string): Request {
+  return new Request(`https://kv-budget.internal/${day}`);
+}
+
+function budgetCache(): Cache | null {
+  if (typeof caches === "undefined") return null;
+  const storage = caches as CacheStorage & { default?: Cache };
+  return storage.default ?? null;
+}
+
+async function readBudget(day: string): Promise<number | null> {
+  try {
+    const cache = budgetCache();
+    if (!cache) return null;
+    const hit = await cache.match(budgetRequest(day));
+    if (!hit) return null;
+    const n = Number(await hit.text());
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveBudget(day: string, used: number): Promise<void> {
+  try {
+    const cache = budgetCache();
+    if (!cache) return;
+    await cache.put(
+      budgetRequest(day),
+      new Response(String(used), { headers: { "cache-control": "public, max-age=86400" } }),
+    );
+  } catch {
+    /* The isolate counter still applies. */
+  }
+}
+
+async function loadBudget(now = new Date()): Promise<number> {
+  const day = now.toISOString().slice(0, 10);
+  if (budgetDay !== day) {
+    budgetDay = day;
+    budgetUsed = OBSERVED_WRITES[day] ?? 0;
+    budgetLoaded = false;
+  }
+  if (!budgetLoaded) {
+    budgetLoaded = true;
+    const cached = await readBudget(day);
+    if (cached != null) budgetUsed = Math.max(budgetUsed, cached);
+  }
+  return budgetUsed;
+}
+
+/** True when a backfill or other cache put should be skipped for the rest of the UTC day. */
+export async function kvBudgetBlocks(now = new Date()): Promise<boolean> {
+  return (await loadBudget(now)) >= KV_WRITE_CAP;
+}
+
+/** Count one put. Returns false when a non-essential key is past the daily cap. */
+async function takeWrite(key: string): Promise<boolean> {
+  const used = await loadBudget();
+  if (!kvWriteAllowed(key, used)) return false;
+  budgetUsed = used + 1;
+  await saveBudget(budgetDay, budgetUsed);
   return true;
 }
 
@@ -132,6 +209,7 @@ export async function writeStoredRaw(key: string, payload: string): Promise<void
   const cf = await cloudflareKv();
   if (cf) {
     if (!canWrite(key)) return;
+    if (!(await takeWrite(key))) return;
     await cf.put(key, payload);
     return;
   }
@@ -172,6 +250,7 @@ export async function writeStoredJson(key: string, value: unknown): Promise<void
   const cf = await cloudflareKv();
   if (cf) {
     if (!canWrite(key)) return;
+    if (!(await takeWrite(key))) return;
     await writeCf(cf, key, payload);
     return;
   }

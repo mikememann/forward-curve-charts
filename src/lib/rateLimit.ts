@@ -1,4 +1,4 @@
-/** A light in-isolate cap. It is not a global account limit; it only slows one isolate. */
+/** A light in-isolate cap. It must stay in memory: a KV counter would burn the 1,000 writes/day cap. */
 const buckets = new Map<string, { start: number; n: number }>();
 
 export function rateLimited(ip: string, limit = 90, windowMs = 60_000, now = Date.now()): boolean {
