@@ -422,7 +422,7 @@ function DrawToolbar(props: {
         </label>
       )}
       {props.open && <button type="button" title="Delete the selected drawing" onClick={props.onDelete} disabled={!props.selected}>Bin</button>}
-      {props.open && <button type="button" className={props.armed ? "danger" : ""} title="Remove every drawing on this chart" onClick={props.onClear}>{props.armed ? "Clear?" : "Clear"}</button>}
+      {props.open && <button type="button" className={props.armed ? "danger" : ""} title={props.armed ? "Click again to confirm" : "Remove every drawing on this chart. Click again to confirm."} onClick={props.onClear}>{props.armed ? "Clear?" : "Clear"}</button>}
     </div>
   );
 }

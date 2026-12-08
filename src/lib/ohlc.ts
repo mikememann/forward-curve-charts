@@ -477,7 +477,12 @@ export function ohlcToCsv(payload: OhlcResponse): string {
       b.macdSignal,
       b.macdHist,
     ];
-    lines.push(row.map((v) => (v == null ? "" : String(v))).join(","));
+    lines.push(row.map((v) => {
+      if (v == null) return "";
+      if (typeof v !== "number") return String(v);
+      if (!Number.isFinite(v)) return "";
+      return String(Math.round(v * 1e6) / 1e6);
+    }).join(","));
   }
   return lines.join("\n") + "\n";
 }

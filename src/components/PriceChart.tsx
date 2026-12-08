@@ -380,7 +380,7 @@ export function PriceChart(props: Props) {
           lastValueVisible: true,
           priceFormat: { type: "custom", formatter: (v: number) => `${v.toFixed(1)}%` },
         });
-        s.setData(percentLine(c.bars, from, to));
+        s.setData(percentLine(stepOnto(bars, c.bars), from, to));
         extraRef.current.push(s);
       }
       chart.priceScale("compare").applyOptions({ visible: true, borderColor: "#2a2f3a" });
@@ -856,6 +856,23 @@ function dedupe(bars: EnrichedBar[]): EnrichedBar[] {
     else if (b.time === out[out.length - 1].time) out[out.length - 1] = b;
   }
   return out;
+}
+
+/** Hold a daily overlay flat across the intraday bars instead of drawing one long diagonal. */
+function stepOnto(main: { time: number; close: number }[], overlay: { time: number; close: number }[]): { time: number; close: number }[] {
+  if (main.length < 2 || overlay.length < 2) return overlay;
+  const mainSpan = Math.min(10, main.length - 1);
+  const overlaySpan = Math.min(5, overlay.length - 1);
+  const mainStep = (main[mainSpan].time - main[0].time) / mainSpan;
+  const overlayStep = (overlay[overlaySpan].time - overlay[0].time) / overlaySpan;
+  if (!(overlayStep > mainStep * 4 && mainStep < 6 * 3600)) return overlay;
+  let j = 0;
+  const out: { time: number; close: number }[] = [];
+  for (const bar of main) {
+    while (j + 1 < overlay.length && overlay[j + 1].time <= bar.time) j += 1;
+    if (overlay[j].time <= bar.time) out.push({ time: bar.time, close: overlay[j].close });
+  }
+  return out.length ? out : overlay;
 }
 
 function percentLine(bars: { time: number; close: number }[], from: number, to: number): { time: UTCTimestamp; value: number }[] {
