@@ -158,6 +158,17 @@ export function Watchlist(props: Props) {
   const [orderReady, setOrderReady] = useState(false);
   const [editing, setEditing] = useState(false);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [spreadOpen, setSpreadOpen] = useState(false);
+  useEffect(() => {
+    setSpreadOpen(localStorage.getItem("mm-charts:spreads-open") === "1");
+  }, []);
+  function toggleSpreads() {
+    setSpreadOpen((open) => {
+      const next = !open;
+      localStorage.setItem("mm-charts:spreads-open", next ? "1" : "0");
+      return next;
+    });
+  }
   const dragRef = useRef<{ kind: "group" | "item"; group: string; id: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   function clearDrag() {
@@ -515,32 +526,43 @@ export function Watchlist(props: Props) {
             </section>
           );
         })}
-        {filtering && igShown.length === 0 && groupBlocks.every((block) => block.ig) && <p className="wl-empty">No markets match.</p>}
+        {props.spreads.filter((s) => !filtering || watchlistMatches(filter, [s.name, s.formula])).length > 0 && (
+          <section>
+            <div className="wl-head"><h3>Spreads</h3></div>
+            {props.spreads.filter((s) => !filtering || watchlistMatches(filter, [s.name, s.formula])).map((s) => (
+              <button key={s.id} className={`wl-row ${props.selectedId === s.id ? "active" : ""}`} onClick={() => props.onSelect(s.id)} type="button">
+                <span className="wl-name">{s.name}</span>
+                <span className="wl-sub">{s.formula}</span>
+                <span className="wl-x" role="button" onClick={(e) => { e.stopPropagation(); props.onRemoveSpread(s.id); }}>remove</span>
+              </button>
+            ))}
+          </section>
+        )}
+        {filtering && igShown.length === 0 && groupBlocks.every((block) => block.ig) && !props.spreads.some((s) => watchlistMatches(filter, [s.name, s.formula])) && <p className="wl-empty">No markets match.</p>}
       </div>
-      <section className="spread-box">
-        <h3>Custom spreads</h3>
-        <p className="spread-help">Spaces around + − * /. Example: brent - wti. GasSpread stays blank until you add the formula.</p>
-        {props.spreads.map((s) => (
-          <button key={s.id} className={`wl-row ${props.selectedId === s.id ? "active" : ""}`} onClick={() => props.onSelect(s.id)} type="button">
-            <span className="wl-name">{s.name}</span>
-            <span className="wl-sub">{s.formula}</span>
-            <span className="wl-x" role="button" onClick={(e) => { e.stopPropagation(); props.onRemoveSpread(s.id); }}>remove</span>
-          </button>
-        ))}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!spreadFormula.trim()) return;
-            props.onAddSpread({ name: spreadName.trim() || spreadFormula.trim(), formula: spreadFormula.trim() });
-            setSpreadName("");
-            setSpreadFormula("");
-          }}
-        >
-          <input value={spreadName} placeholder="Name" onChange={(e) => setSpreadName(e.target.value)} />
-          <input value={spreadFormula} placeholder="brent - wti" onChange={(e) => setSpreadFormula(e.target.value)} />
-          <button type="submit">Add spread</button>
-        </form>
-        <MonthLegs onSpread={(spread) => props.onAddSpread(spread)} />
+      <section className={`spread-box ${spreadOpen ? "open" : ""}`}>
+        <button type="button" className="spread-toggle" aria-expanded={spreadOpen} onClick={toggleSpreads}>
+          {spreadOpen ? "▾" : "▸"} Custom spreads
+        </button>
+        {spreadOpen && (
+          <div className="spread-body">
+            <p className="spread-help">Spaces around + − * /. Example: brent - wti. GasSpread stays blank until you add the formula.</p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!spreadFormula.trim()) return;
+                props.onAddSpread({ name: spreadName.trim() || spreadFormula.trim(), formula: spreadFormula.trim() });
+                setSpreadName("");
+                setSpreadFormula("");
+              }}
+            >
+              <input value={spreadName} placeholder="Name" onChange={(e) => setSpreadName(e.target.value)} />
+              <input value={spreadFormula} placeholder="brent - wti" onChange={(e) => setSpreadFormula(e.target.value)} />
+              <button type="submit">Add spread</button>
+            </form>
+            <MonthLegs onSpread={(spread) => props.onAddSpread(spread)} />
+          </div>
+        )}
       </section>
       <form
         className="search"
