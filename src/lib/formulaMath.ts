@@ -1,5 +1,5 @@
 export type Ast =
-  | { op: "id"; name: string }
+  | { op: "id"; name: string; month: string | null }
   | { op: "num"; value: number }
   | { op: "+" | "-" | "*" | "/"; left: Ast; right: Ast };
 
@@ -40,8 +40,10 @@ export function parseFormula(input: string): Ast {
     if (OPS.has(tok)) throw new Error(`Operator '${tok}' is not between two series. Write 'brent - wti'.`);
     const num = tok.replace(",", ".");
     if (/^-?\d+(\.\d+)?$/.test(num)) return { op: "num", value: Number(num) };
+    const dated = /^([A-Za-z][A-Za-z0-9-]*)@(\d{4}-\d{2})$/.exec(tok);
+    if (dated) return { op: "id", name: dated[1], month: dated[2] };
     if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(tok)) throw new Error(`'${tok}' is not a series id`);
-    return { op: "id", name: tok };
+    return { op: "id", name: tok, month: null };
   };
   const ast = parseExpr();
   if (i !== tokens.length) throw new Error(`Couldn't read '${tokens[i]}'`);
@@ -54,10 +56,20 @@ export function formulaIds(ast: Ast): string[] {
   return [...formulaIds(ast.left), ...formulaIds(ast.right)];
 }
 
+export function formulaTerm(ast: { name: string; month: string | null }): string {
+  return ast.month ? `${ast.name}@${ast.month}` : ast.name;
+}
+
+export function formulaTerms(ast: Ast): { id: string; month: string | null; key: string }[] {
+  if (ast.op === "num") return [];
+  if (ast.op === "id") return [{ id: ast.name, month: ast.month, key: formulaTerm(ast) }];
+  return [...formulaTerms(ast.left), ...formulaTerms(ast.right)];
+}
+
 export function evalFormula(ast: Ast, values: Record<string, number>): number | null {
   if (ast.op === "num") return ast.value;
   if (ast.op === "id") {
-    const v = values[ast.name];
+    const v = values[formulaTerm(ast)];
     return Number.isFinite(v) ? v : null;
   }
   const l = evalFormula(ast.left, values);

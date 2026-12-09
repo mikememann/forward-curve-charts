@@ -3,10 +3,20 @@
 import { formatLondon } from "@/lib/time";
 import { formatPrice } from "@/lib/format";
 import type { CurvePoint, CurveResponse } from "@/lib/types";
+import { monthHistory, useContractMonths } from "@/components/MonthLegs";
 import { useMemo, useState } from "react";
 
 export function CurveView({ data }: { data: CurveResponse }) {
   const [hover, setHover] = useState<number | null>(null);
+  const book = useContractMonths();
+  const mine = book.rows.filter((row) => row.marketId === data.id);
+  const [fromMonth, setFromMonth] = useState("");
+  const [toMonth, setToMonth] = useState("");
+  const from = mine.find((row) => row.month === fromMonth) ?? mine[0];
+  const to = mine.find((row) => row.month === toMonth) ?? mine[1];
+  const fromPoint = data.points.find((point) => point.month === from?.month);
+  const toPoint = data.points.find((point) => point.month === to?.month);
+  const calendar = fromPoint?.price != null && toPoint?.price != null ? fromPoint.price - toPoint.price : null;
   const model = useMemo(() => layout(data.points), [data.points]);
   const priced = data.points.some((p) => p.price != null);
 
@@ -30,6 +40,21 @@ export function CurveView({ data }: { data: CurveResponse }) {
         </div>
       </div>
       <p className="note">{data.note}</p>
+      {mine.length > 0 && (
+        <form className="month-legs">
+          <p className="spread-help">Calendar spread from stored months. {book.note}</p>
+          <select aria-label="Near month" value={from?.month ?? ""} onChange={(event) => setFromMonth(event.target.value)}>
+            {mine.map((row) => <option key={row.month} value={row.month}>{row.label}</option>)}
+          </select>
+          <span className="wl-sub">{monthHistory(from)}</span>
+          <span>minus</span>
+          <select aria-label="Far month" value={to?.month ?? ""} onChange={(event) => setToMonth(event.target.value)}>
+            {mine.map((row) => <option key={row.month} value={row.month}>{row.label}</option>)}
+          </select>
+          <span className="wl-sub">{monthHistory(to)}</span>
+          <strong>{calendar == null ? "latest spread n/a" : formatPrice(calendar, data.decimals)}</strong>
+        </form>
+      )}
       {!priced ? (
         <div className="error-state">
           <h3>No public curve</h3>

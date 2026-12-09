@@ -1,7 +1,8 @@
 import "server-only";
 import { bar } from "@/lib/aggregate";
 import { DataError } from "@/lib/errors";
-import { evalFormula, formulaIds, parseFormula } from "@/lib/formulaMath";
+import { readContractBars } from "@/lib/contractArchive";
+import { evalFormula, formulaTerms, parseFormula } from "@/lib/formulaMath";
 import { SERVER_ENRICH_LIMIT, enrich, stubIndicators } from "@/lib/indicators";
 import { findMarket } from "@/lib/marketModel";
 import { loadOhlc } from "@/lib/ohlc";
@@ -10,15 +11,30 @@ import type { OhlcResponse, Timeframe } from "@/lib/types";
 
 export async function loadFormula(formula: string, timeframe: Timeframe, bars?: number): Promise<OhlcResponse> {
   const ast = parseFormula(formula);
-  const ids = [...new Set(formulaIds(ast))];
-  if (!ids.length) throw new DataError("A formula needs a series. Example: brent - wti, or brent / 2");
-  if (ids.length > 6) throw new DataError("A formula can use at most six series");
-  const legs = await Promise.all(ids.map(async (id) => {
-    const market = findMarket(id);
-    if (!market) throw new DataError(`Unknown series '${id}'. Use a market id such as brent, wti or us-10y.`);
+  const terms = [...new Map(formulaTerms(ast).map((term) => [term.key, term])).values()];
+  if (!terms.length) throw new DataError("A formula needs a series. Example: brent - wti, or brent@2027-03 - brent@2027-05");
+  if (terms.length > 6) throw new DataError("A formula can use at most six series");
+  const legs = await Promise.all(terms.map(async (term) => {
+    const market = findMarket(term.id);
+    if (!market) throw new DataError(`Unknown series '${term.id}'. Use a market id such as brent, wti or us-10y.`);
+    if (term.month) {
+      const points = await readContractBars(term.id, term.month);
+      if (!points.length) {
+        throw new DataError(`${market.name} ${term.month} has no stored daily history yet. The backfill is still working through the curve.`);
+      }
+      return {
+        id: term.key,
+        payload: {
+          bars: points.map((point) => ({ time: point.time, open: point.close, high: point.close, low: point.close, close: point.close, volume: 0 })),
+          warnings: [`${points.length} stored daily closes for ${term.month}.`],
+          attribution: market.attribution ?? "",
+          source: "Stored contract",
+        },
+      };
+    }
     const ticker = market.assetClass === "future" && market.continuous ? market.continuous : market.ticker;
     const payload = await loadOhlc({ ticker, timeframe, bars: 800, market, source: "free" });
-    return { id, payload };
+    return { id: term.key, payload };
   }));
   const daily = legs.every((leg) => medianGap(leg.payload.bars.map((b) => b.time)) >= 20 * 3600);
   const maps = legs.map((leg) => {
@@ -31,8 +47,8 @@ export async function loadFormula(formula: string, timeframe: Timeframe, bars?: 
   const keys = [...maps[0].keys()].filter((key) => maps.every((map) => map.has(key))).sort();
   const computed = keys.flatMap((key) => {
     const values: Record<string, number> = {};
-    ids.forEach((id, index) => {
-      values[id] = maps[index].get(key) as number;
+    terms.forEach((term, index) => {
+      values[term.key] = maps[index].get(key) as number;
     });
     const value = evalFormula(ast, values);
     if (value == null) return [];
@@ -57,7 +73,7 @@ export async function loadFormula(formula: string, timeframe: Timeframe, bars?: 
     contractLabel: null,
     continuous: false,
     proxyNote: null,
-    infoNote: "Custom spread. Futures legs use the back-adjusted continuous series, so the months follow the same roll instead of two different deliveries. A point is kept only when every leg has a bar on that London date. A plain number is allowed. Division by zero is left out.",
+    infoNote: "Custom spread. A month such as brent@2027-03 uses that contract's stored daily closes. A plain id uses the back-adjusted continuous series. A point is kept only when every leg has a bar on that London date. Division by zero is left out.",
     exactness: "proxy",
     licence: "Derived from the leg series. Each leg keeps its own licence and must not be redistributed beyond that.",
     attribution: legs.map((leg) => leg.payload.attribution || leg.payload.source).filter(Boolean).join("; "),
