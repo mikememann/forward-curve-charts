@@ -11,4 +11,6 @@ test("formulas need spaces around operators so ids can contain hyphens", () => {
   assert.equal(evalFormula(parseFormula("a / b"), { a: 1, b: 0 }), null);
   assert.deepEqual(formulaIds(parseFormula("brent-wti")), ["brent-wti"]);
   assert.throws(() => parseFormula("brent -"), /ended early|not between/);
+  const months = parseFormula("brent@2027-03 - brent@2027-05");
+  assert.equal(evalFormula(months, { "brent@2027-03": 90, "brent@2027-05": 88 }), 2);
 });

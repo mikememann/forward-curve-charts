@@ -1,4 +1,5 @@
 import { allowKvWrites, onCloudflare } from "@/lib/barStore";
+import { runContractCron } from "@/lib/contractArchive";
 import { cronShouldRun } from "@/lib/cachePolicy";
 import { refreshTtfCot } from "@/lib/cot";
 import { json } from "@/lib/http";
@@ -26,10 +27,11 @@ export async function GET(req: Request) {
   }
   allowKvWrites(true);
   const archive = await runIgArchive({ timeBudgetMs: cloudflare ? 8_000 : 15_000, maxPages: cloudflare ? 1 : undefined });
+  const contracts = await runContractCron("capture");
   let cot: { weeks: number; latest: number | null } | null = null;
   if (new Date().getUTCDay() === 5) {
     const bars = await refreshTtfCot();
     cot = { weeks: bars.length, latest: bars.at(-1)?.time ?? null };
   }
-  return json({ ok: archive.ok, archive, cot });
+  return json({ ok: archive.ok, archive, cot, contracts });
 }

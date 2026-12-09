@@ -70,6 +70,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .source-fallback { color: #e6c27a; font-size: 12px; white-space: nowrap; }
 .news-new { color: #ffb300; font-style: normal; font-size: 11px; margin-right: 6px; }
 .news-more { margin: 8px 12px 12px; }
+.month-legs { display: grid; gap: 6px; padding: 8px 0; }
+.month-leg, .month-legs select { max-width: 100%; }
 .wl-row.unavailable .wl-age { display: block; white-space: normal; }
 .spread-box { border-top: 1px solid var(--line); padding: 8px 10px 4px; }
 .spread-box h3 { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }

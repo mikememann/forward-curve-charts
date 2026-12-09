@@ -7,6 +7,7 @@ import type { Quote } from "@/lib/types";
 import type { MarketView } from "@/lib/marketModel";
 import { WATCHLIST_POLL_MS } from "@/lib/cachePolicy";
 import { marketIdForEpic } from "@/lib/igEpic";
+import { MonthLegs } from "@/components/MonthLegs";
 import { watchlistMatches } from "@/lib/watchlistFilter";
 import { IG_GROUP, WATCH_ORDER_KEY, moveBy, orderByKey, orderedIds, readWatchOrder, reorderList, type WatchOrder } from "@/lib/watchOrder";
 import { useEffect, useRef, useState } from "react";
@@ -539,6 +540,7 @@ export function Watchlist(props: Props) {
           <input value={spreadFormula} placeholder="brent - wti" onChange={(e) => setSpreadFormula(e.target.value)} />
           <button type="submit">Add spread</button>
         </form>
+        <MonthLegs onSpread={(spread) => props.onAddSpread(spread)} />
       </section>
       <form
         className="search"
