@@ -19,7 +19,7 @@ test("brent's front month is stored before a later market", () => {
     { id: "corn", kind: "yahoo", count: 2, spec: { root: "ZC", venue: "CBT", months: "HKNUZ", expiryMonthOffset: 0, expiryDay: 14 } },
     { id: "brent", kind: "yahoo", count: 2, spec: { root: "BZ", venue: "NYM", months: "FGHJKMNQUVXZ", expiryMonthOffset: -2, expiryDay: 15 } },
   ], now);
-  const step = pickContractStep(emptyContractIndex(now), yahoo, [], now);
+  const step = pickContractStep(emptyContractIndex(now), yahoo, ["nbp"], now);
   assert.equal(step.type, "backfill");
   if (step.type === "backfill") assert.equal(step.target.marketId, "brent");
   const ordered = sortTargets(yahoo);

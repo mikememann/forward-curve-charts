@@ -148,11 +148,15 @@ export function pickContractStep(
   const today = withToday(index, now);
   if (today.writes >= CONTRACT_WRITES_PER_DAY) return { type: "budget" };
   if (!opts?.captureOnly) {
-    const pending = [...discover].sort((a, b) => priorityRank(a) - priorityRank(b)).find((id) => !today.discovered.includes(id));
-    if (pending) return { type: "discover", marketId: pending };
     const have = new Set(today.stored.map((row) => contractKey(row.marketId, row.month)));
-    const missing = sortTargets([...yahoo, ...today.listed]).filter((target) => !have.has(contractKey(target.marketId, target.month)));
-    if (missing.length) return { type: "backfill", target: missing[0] };
+    const known = [...yahoo, ...today.listed];
+    const ids = [...new Set([...known.map((target) => target.marketId), ...discover])];
+    ids.sort((a, b) => priorityRank(a) - priorityRank(b) || (a < b ? -1 : 1));
+    for (const id of ids) {
+      if (discover.includes(id) && !today.discovered.includes(id)) return { type: "discover", marketId: id };
+      const missing = sortTargets(known.filter((target) => target.marketId === id && !have.has(contractKey(target.marketId, target.month))));
+      if (missing.length) return { type: "backfill", target: missing[0] };
+    }
   }
   if (!opts?.refresh && !opts?.captureOnly) return { type: "idle" };
   const start = Date.parse(`${utcDay(now)}T00:00:00Z`) / 1000;
