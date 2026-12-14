@@ -6,7 +6,7 @@ const SHELL_VERSION = "2026-12-14-ttf";
 const hits = new Map();
 
 function tooFast(request) {
-  if (request.headers.get("x-cf-cron") === "1" || request.headers.get("x-ingest-key")) return false;
+  if (request.headers.get("x-cf-cron") === "1" || request.headers.get("x-ingest-key") || request.headers.get("x-palm-import-key")) return false;
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/")) return false;
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
