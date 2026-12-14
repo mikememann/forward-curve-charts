@@ -15,6 +15,8 @@ import { readStoredRaw, writeStoredRaw } from "@/lib/barStore";
 import { discontinuedOn } from "@/lib/discontinued";
 import { sessionMove } from "@/lib/quoteChange";
 import { keepLastGood } from "@/lib/quoteKeep";
+import { ttfQuoteFields } from "@/lib/ttfBoard";
+import { loadTtfBoard } from "@/lib/ttfIg";
 import { yahooChart, YahooError } from "@/lib/yahoo";
 
 export const QUOTE_SNAPSHOT = "quotes:v1";
@@ -172,6 +174,10 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     if (!bars.length) return discontinuedBlank(view) ?? blank(view, `${view.name} is filled by the hourly job and is not stored yet.`);
     return lastQuote(view, "FRED", bars, "previous month");
   }
+  if (view.id === "ttf") {
+    const igQuote = await ttfIgQuote(view);
+    if (igQuote) return igQuote;
+  }
   if (view.sourceKind !== "yahoo") {
     try {
       const loaded = await loadExternal(
@@ -262,10 +268,35 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
   if (view.id === "ttf") {
     base.proxy = true;
     base.contractLabel = "CME continuous";
-    base.proxyNote = `Stand-in for ICE Endex TTF. This is Yahoo TTF=F${base.lastUpdatedLabel ? `, as of ${base.lastUpdatedLabel}` : ""}. It is not the ICE front-month screen price.`;
-    base.changeBasis = base.changeBasis ? `${base.changeBasis} · stand-in` : "stand-in";
+    base.proxyNote = `Yahoo TTF=F fallback. ICE Endex via IG was unavailable${base.lastUpdatedLabel ? `. Yahoo as of ${base.lastUpdatedLabel}` : ""}. This is not the ICE front-month screen price.`;
+    base.changeBasis = base.changeBasis ? `${base.changeBasis} · Yahoo fallback` : "Yahoo fallback";
   }
   return markDiscontinued(base);
+}
+
+async function ttfIgQuote(view: MarketView): Promise<Quote | null> {
+  try {
+    const board = await loadTtfBoard();
+    const fields = ttfQuoteFields(board, Math.floor(Date.now() / 1000));
+    if (!fields) return null;
+    const base = shell(view, "IG");
+    base.ticker = fields.epic;
+    base.contractLabel = fields.label;
+    base.proxy = false;
+    base.proxyNote = null;
+    base.last = fields.price;
+    base.change = fields.change;
+    base.changePct = fields.changePct;
+    base.changeBasis = "bid/offer mid";
+    base.currency = "EUR";
+    base.asOfUnix = fields.asOfUnix;
+    base.lastUpdatedLabel = formatLondon(fields.asOfUnix, "date");
+    base.stale = false;
+    base.delayNote = "IG bid/offer. Divided by 100 to EUR/MWh.";
+    return markDiscontinued(base);
+  } catch {
+    return null;
+  }
 }
 
 function markDiscontinued(base: Quote): Quote {
@@ -359,6 +390,16 @@ export async function refreshQuoteSnapshot(step: number): Promise<{ step: number
   }
   const quote = keepLastGood(fresh, prior);
   quotes.push(quote);
+  if (view.id !== "ttf") {
+    const ttfView = views.find((row) => row.id === "ttf");
+    if (ttfView) {
+      const igQuote = await ttfIgQuote(ttfView);
+      if (igQuote) {
+        quotes = quotes.filter((row) => row.id !== "ttf");
+        quotes.push(igQuote);
+      }
+    }
+  }
   const body = {
     source: "Yahoo Finance",
     fetchedAt: new Date().toISOString(),

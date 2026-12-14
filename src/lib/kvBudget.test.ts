@@ -11,6 +11,7 @@ test("quotes, news and alerts stay writable after the cap", () => {
   assert.equal(essentialKvKey("news:v1:shard:0"), true);
   assert.equal(essentialKvKey("alerts:v1:fired"), true);
   assert.equal(essentialKvKey("ig:allowance:v1"), true);
+  assert.equal(essentialKvKey("ttf:ig:v1"), true);
   assert.equal(kvWriteAllowed("ohlc:v1:y:brent~BZ=F:2026", 700), false);
   assert.equal(kvWriteAllowed("ohlc:v1:ready:brent~BZ=F", 699), true);
   assert.equal(kvWriteAllowed("curve:v2:brent:0:4", 700), false);
