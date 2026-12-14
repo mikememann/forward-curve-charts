@@ -23,6 +23,22 @@ export async function GET(req: NextRequest) {
       curve.note = def.note;
       return json(curve, 200, "curve");
     }
+    if (def.id === "ttf") {
+      try {
+        const { loadTtfBoard } = await import("@/lib/ttfIg");
+        const { ttfCurveFromBoard } = await import("@/lib/ttfBoard");
+        const curve = ttfCurveFromBoard(await loadTtfBoard());
+        if (curve) {
+          curve.id = def.id;
+          curve.name = def.name;
+          curve.units = def.units;
+          curve.decimals = def.decimals;
+          return json(curve, 200, "curve");
+        }
+      } catch {
+        /* Yahoo's partial TTF curve is the fallback below. */
+      }
+    }
     if (def.ice) {
       const market = def.marketId ? findMarket(def.marketId) : null;
       if (!market?.ice) return bad(`No ICE product configured for "${id}"`, 404);

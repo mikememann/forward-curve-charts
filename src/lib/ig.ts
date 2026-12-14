@@ -334,6 +334,38 @@ function quoteMid(value: unknown): number | null {
  * Live market snapshot. GET /markets only, so the historical-data allowance is not used.
  * Open is included when IG sends it.
  */
+export interface IgTtfReading {
+  status: number;
+  bid: number | null;
+  offer: number | null;
+  lastDealing: string | null;
+  netChange: number | null;
+  percentageChange: number | null;
+}
+
+/**
+ * One ICE Endex TTF month. GET /markets only, so the historical allowance is not used.
+ * Offline months still return a bid and an offer.
+ */
+export async function readIgTtfSlot(epic: string): Promise<IgTtfReading> {
+  const res = await authed(`/markets/${encodeURIComponent(epic)}`, "3");
+  if (!res.ok) return { status: res.status, bid: null, offer: null, lastDealing: null, netChange: null, percentageChange: null };
+  const body = (await res.json()) as {
+    instrument?: { expiryDetails?: { lastDealingDate?: unknown } };
+    snapshot?: Record<string, unknown>;
+  };
+  const dealing = body.instrument?.expiryDetails?.lastDealingDate;
+  const snapshot = body.snapshot ?? {};
+  return {
+    status: res.status,
+    bid: asNum(snapshot.bid),
+    offer: asNum(snapshot.offer),
+    lastDealing: typeof dealing === "string" ? dealing : null,
+    netChange: asNum(snapshot.netChange),
+    percentageChange: asNum(snapshot.percentageChange),
+  };
+}
+
 export async function readIgMarketSnapshot(epic: string): Promise<IgDaySnapshot> {
   const res = await authed(`/markets/${encodeURIComponent(epic)}`, "3");
   if (!res.ok) return { status: res.status, name: "", marketStatus: "", bid: null, offer: null, high: null, low: null, open: null };

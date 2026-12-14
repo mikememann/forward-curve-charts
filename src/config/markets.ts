@@ -230,17 +230,18 @@ export const markets: Market[] = [
     ticker: "TTF=F",
     hideStale: true,
     curve: {
-      count: 16,
+      count: 12,
       spec: { root: "TTF", venue: "NYM", months: ALL_MONTHS, expiryMonthOffset: 0, expiryDay: 1 },
-      note: "Partial curve. Yahoo only lists about the next 3–6 TTF months (further codes such as TTFQ27 return nothing), and the names say “Dutch TTF Natural Gas Calendar”, not a verified ICE Endex settlement. Missing months are gaps. TTF=F is the chart series; a stale bar is shown as n/a.",
+      note: "ICE Endex Dutch TTF via IG. Twelve month slots, Month0 (Sep) through Month11 (Aug), sorted by last dealing day. Prices are the bid/offer midpoint divided by 100, in EUR/MWh. Yahoo's TTF month codes are the fallback when IG does not return the strip.",
     },
     alsoIn: "LSEG · Main",
     exactness: "near-exact",
     ric: "TRNLTTFMc1",
-    infoNote: "Near-exact CME stand-in for ICE Endex TTF. The free curve is only the first few months, not the full strip.",
+    infoNote: "ICE Endex Dutch TTF via IG. The twelve month slots are read directly and the front month is the nearest last dealing day. IG points are divided by 100 to show EUR/MWh. Yahoo TTF=F is the chart series and the quote fallback.",
     licence: "Yahoo terms: free to view, personal use, no redistribution",
     attribution: "Yahoo Finance",
-    igEpic: "EN.D.ICETTF.Month3.IP",
+    // Month0 is the September slot. The quote and curve read Month0–Month11; this field only names the family.
+    igEpic: "EN.D.ICETTF.Month0.IP",
     sourceChain: IG_THEN_FREE,
   },
   {
