@@ -1,7 +1,9 @@
 import { allowKvWrites, onCloudflare, readStoredRaw } from "@/lib/barStore";
 import { bad, json, TICKER_RE } from "@/lib/http";
+import { freshenQuoteFlags } from "@/lib/quoteRotation";
 import { QUOTE_SNAPSHOT, loadQuotes, refreshQuoteSnapshot } from "@/lib/quotes";
 import { hydrateCloudflareSecrets } from "@/lib/runtimeEnv";
+import type { Quote } from "@/lib/types";
 import { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +21,7 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("fill") === "1") {
     if (onCloudflare() && req.headers.get("x-cf-cron") !== "1") return json({ ok: false, error: "unauthorized" }, 401);
     allowKvWrites(true);
-    const step = Number(req.nextUrl.searchParams.get("step") ?? "0") || 0;
-    const result = await refreshQuoteSnapshot(step);
+    const result = await refreshQuoteSnapshot();
     return json({ ok: true, ...result });
   }
   const extraRaw = req.nextUrl.searchParams.get("extra") ?? "";
@@ -28,7 +29,18 @@ export async function GET(req: NextRequest) {
   if (extra.some((ticker) => !TICKER_RE.test(ticker))) return bad("extra tickers must be Yahoo symbols");
   if (!extra.length) {
     const stored = await readStoredRaw(QUOTE_SNAPSHOT);
-    if (stored && stored.startsWith("{")) return new Response(stored, { headers: HEADERS });
+    if (stored && stored.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(stored) as { quotes?: Quote[] };
+        if (Array.isArray(parsed.quotes)) {
+          parsed.quotes = freshenQuoteFlags(parsed.quotes);
+          return new Response(JSON.stringify(parsed), { headers: HEADERS });
+        }
+      } catch {
+        /* Serve the stored body when it is not the snapshot shape. */
+      }
+      return new Response(stored, { headers: HEADERS });
+    }
     return json({ source: "Yahoo Finance", fetchedAt: new Date().toISOString(), quotes: [], total: 0, more: false, pending: true }, 200, "quote");
   }
   const page = await loadQuotes(extra.slice(0, 4), { offset: 0, limit: 4 });
