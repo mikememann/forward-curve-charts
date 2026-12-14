@@ -67,8 +67,7 @@ export default {
     const request = new Request(`https://forward-curve-charts.forward-curve.workers.dev${path}`, {
       headers: { "x-cf-cron": "1" },
     });
-    const step = Math.floor(Date.now() / 60_000);
-    const quotes = new Request(`https://forward-curve-charts.forward-curve.workers.dev/api/quotes?fill=1&step=${step}`, {
+    const quotes = new Request("https://forward-curve-charts.forward-curve.workers.dev/api/quotes?fill=1", {
       headers: { "x-cf-cron": "1" },
     });
     const jobs = [next.fetch(request, env, ctx), next.fetch(quotes, env, ctx)];

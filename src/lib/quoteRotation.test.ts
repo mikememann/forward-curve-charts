@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { freshenQuoteFlags, quoteCursor } from "./quoteRotation";
+import type { Quote } from "./types";
+
+function quote(partial: Pick<Quote, "id" | "last" | "asOfUnix" | "stale">): Quote {
+  return {
+    ticker: "",
+    name: partial.id,
+    group: "",
+    units: "",
+    contractLabel: null,
+    proxy: false,
+    proxyNote: null,
+    exactness: null,
+    sourceName: "Yahoo Finance",
+    licence: null,
+    pence: false,
+    decimals: 2,
+    change: null,
+    changePct: null,
+    changeBasis: null,
+    referenceTimeUnix: null,
+    currency: null,
+    lastUpdatedLabel: null,
+    delayNote: "",
+    hasCurve: false,
+    error: null,
+    ...partial,
+  };
+}
+
+test("the first fill starts at Brent and each later fill takes the next market", () => {
+  assert.equal(quoteCursor(undefined, 84), 0);
+  assert.equal(quoteCursor(1, 84), 1);
+  assert.equal(quoteCursor(84, 84), 0);
+  assert.equal(quoteCursor(-1, 84), 83);
+});
+
+test("a Dec 8 Brent bar is stale on 14 Dec even when the stored flag is false", () => {
+  const now = new Date("2026-12-14T10:22:00Z");
+  const [brent, fresh] = freshenQuoteFlags([
+    quote({ id: "brent", last: 90.71, asOfUnix: 1796734493, stale: false }),
+    quote({ id: "wti", last: 78.33, asOfUnix: Math.floor(Date.parse("2026-12-12T18:00:00Z") / 1000), stale: false }),
+  ], now);
+  assert.equal(brent.stale, true);
+  assert.equal(fresh.stale, false);
+  assert.equal(brent.last, 90.71);
+});
