@@ -15,7 +15,8 @@ import { needsDailyChart } from "@/lib/dailyChart";
 import { allCurves, presentMarkets, type MarketView } from "@/lib/marketModel";
 import { fetchCurve, readApiJson } from "@/lib/clientCache";
 import { CHROME_KEY, drawOpen, emptyChrome, parseChrome, setLayoutDraw, setPaneDraw, type ChromePrefs } from "@/lib/chrome";
-import { decodeLayout, encodeLayout, setLayoutCount, singleLayout, type DeskLayout, type LayoutCount, type PaneSettings } from "@/lib/layout";
+import { defaultMarketId, hideMarket, HIDDEN_MARKETS_KEY, readHidden, showMarket } from "@/lib/hiddenMarkets";
+import { decodeLayout, encodeLayout, layoutSkippingHidden, setLayoutCount, singleLayout, type DeskLayout, type LayoutCount, type PaneSettings } from "@/lib/layout";
 import { newId, riskReward, type Drawing, type TradeDrawing } from "@/lib/drawings";
 import { formatChange, formatPct, formatPrice } from "@/lib/format";
 import { RANGE_PRESETS, timeframeForRange, type RangePreset } from "@/lib/range";
@@ -70,6 +71,8 @@ export function ChartWorkspace() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [custom, setCustom] = useState<CustomSymbol[]>([]);
   const [spreads, setSpreads] = useState<{ id: string; name: string; formula: string }[]>([]);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [hiddenReady, setHiddenReady] = useState(false);
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compare, setCompare] = useState<CompareSeries[]>([]);
@@ -138,6 +141,7 @@ export function ChartWorkspace() {
     const url = new URLSearchParams(window.location.search);
     const fromUrl = decodeLayout(window.location.search);
     const strip = url.get("strip");
+    const hiddenIds = readHidden(localStorage.getItem(HIDDEN_MARKETS_KEY));
     if (fromUrl) {
       if (strip && fromUrl.panes[fromUrl.active]) fromUrl.panes[fromUrl.active].strip = strip;
       setDesk(coerceDaily(fromUrl));
@@ -145,7 +149,10 @@ export function ChartWorkspace() {
       setDesk(coerceDaily({ ...savedLayout, panes: savedLayout.panes.map((p) => ({ ...p, strip: p.strip || "front", source: p.source || "auto", range: p.range ?? null })) }));
     } else {
       const tf = url.get("tf");
-      const id = url.get("m") || prefs?.marketId || "brent";
+      const urlId = url.get("m");
+      const id = urlId
+        ? urlId
+        : defaultMarketId(prefs?.marketId || "brent", hiddenIds, presentMarkets().map((row) => row.id));
       const base = singleLayout(id, tf === "15m" || tf === "1h" || tf === "1d" || tf === "1w" ? tf : prefs?.timeframe || "1h");
       const picked = presentMarkets().find((m) => m.id === id);
       if (picked?.sourceKind === "ice" || picked?.nativeFrequency === "1mo") base.panes[0].chartType = "line";
@@ -171,6 +178,16 @@ export function ChartWorkspace() {
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    setHidden(readHidden(localStorage.getItem(HIDDEN_MARKETS_KEY)));
+    setHiddenReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hiddenReady) return;
+    localStorage.setItem(HIDDEN_MARKETS_KEY, JSON.stringify(hidden));
+  }, [hidden, hiddenReady]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -492,6 +509,10 @@ export function ChartWorkspace() {
             setSpreads((prev) => prev.filter((s) => s.id !== id));
             if (marketId === id) selectMarket("brent");
           }}
+          hidden={hidden}
+          onHide={(id) => setHidden((prev) => hideMarket(prev, id))}
+          onShow={(id) => setHidden((prev) => showMarket(prev, id))}
+          onShowAll={() => setHidden([])}
         />
       </div>
       {navOpen && <button className="backdrop" aria-label="Close markets" onClick={() => setNavOpen(false)} />}
@@ -702,7 +723,7 @@ export function ChartWorkspace() {
               setCompareIds((xs) => [...xs, id]);
             }}>
               <option value="">Add overlay…</option>
-              {listed.filter((m) => m.id !== marketId).map((m) => (
+              {listed.filter((m) => m.id !== marketId && !hidden.includes(m.id)).map((m) => (
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}
             </select>
@@ -714,7 +735,7 @@ export function ChartWorkspace() {
           ))}
           <div className="seg" aria-label="Layout">
             {([1, 2, 4, 6] as LayoutCount[]).map((n) => (
-              <button key={n} className={desk.layout === n ? "on" : ""} type="button" title={n === 1 ? "One chart" : `${n} charts`} onClick={() => setDesk((d) => setLayoutCount(d, n))}>{n}</button>
+              <button key={n} className={desk.layout === n ? "on" : ""} type="button" title={n === 1 ? "One chart" : `${n} charts`} onClick={() => setDesk((d) => layoutSkippingHidden(d, setLayoutCount(d, n), hidden, listed.map((row) => row.id)))}>{n}</button>
             ))}
           </div>
           <button className={`toggle ${desk.syncCrosshair ? "on" : ""}`} type="button" title="Sync the crosshair time across panes" onClick={() => setDesk((d) => ({ ...d, syncCrosshair: !d.syncCrosshair }))}>Sync crosshair</button>

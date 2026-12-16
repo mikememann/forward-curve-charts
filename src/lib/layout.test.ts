@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeLayout, encodeLayout, presetLayout, setLayoutCount, singleLayout } from "./layout";
+import { decodeLayout, encodeLayout, layoutSkippingHidden, presetLayout, setLayoutCount, singleLayout } from "./layout";
 
 test("4-pane and 6-pane presets use the requested markets on the daily timeframe", () => {
   const four = presetLayout(4);
@@ -36,6 +36,17 @@ test("a view range survives the query string and older panes stay unset", () => 
   const legacy = decodeLayout("?layout=1&i=0&panes=brent.1d.c.h.k.0.7f.front.a");
   assert.equal(legacy?.panes[0].range, null);
   assert.equal(legacy?.panes[0].marketId, "brent");
+});
+
+test("a fresh four-chart preset skips a hidden market and keeps a chart already open", () => {
+  const one = singleLayout("nvda", "1h");
+  const four = setLayoutCount(one, 4);
+  const catalog = ["brent", "gbpusd", "gold", "ftse", "wheat", "cocoa", "nvda"];
+  const skipped = layoutSkippingHidden(one, four, ["brent", "gold"], catalog);
+  assert.deepEqual(skipped.panes.map((pane) => pane.marketId), ["wheat", "gbpusd", "cocoa", "ftse"]);
+  const kept = layoutSkippingHidden(four, setLayoutCount(four, 6), ["brent"], catalog);
+  assert.equal(kept.panes[0].marketId, "brent");
+  assert.equal(kept.panes[4].marketId, "wheat");
 });
 
 test("growing from one chart applies the preset; shrinking keeps the panes", () => {
