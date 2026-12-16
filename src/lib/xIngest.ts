@@ -34,6 +34,7 @@ const X_EXTRA: MarketKeyword[] = [
   { ids: [{ id: "gbpeur", name: "GBP/EUR" }], terms: ["pound euro"] },
   { ids: [{ id: "gbpzar", name: "GBP/ZAR" }], terms: ["pound rand"] },
   { ids: [{ id: "gbpsek", name: "GBP/SEK" }], terms: ["pound krona"] },
+  { ids: [{ id: "gbpaed", name: "GBP/AED" }], terms: ["pound dirham", "gbp/aed"] },
   { ids: [{ id: "eurusd", name: "EUR/USD" }], terms: ["euro dollar"] },
   { ids: [{ id: "occ", name: "Recyclable paper PPI" }, { id: "pulp", name: "Wood pulp PPI" }], terms: ["pulp", "containerboard"] },
 ];

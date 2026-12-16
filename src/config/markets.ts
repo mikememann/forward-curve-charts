@@ -313,6 +313,23 @@ export const markets: Market[] = [
     attribution: "Yahoo Finance",
   },
   {
+    id: "gbpaed",
+    name: "GBP/AED",
+    group: "FX",
+    units: "AED",
+    assetClass: "fx",
+    decimals: 4,
+    ticker: "GBPAED=X",
+    fxClose22: true,
+    alsoIn: "LSEG · Macro",
+    exactness: "exact",
+    ric: "GBPAED=",
+    licence: "Yahoo terms: free to view, personal use, no redistribution",
+    attribution: "Yahoo Finance",
+    infoNote:
+      "Yahoo GBPAED=X spot. IG's forex list does not include GBP/AED. This is the direct cross, not GBP/USD multiplied by the 3.6725 dirham peg.",
+  },
+  {
     id: "gold",
     name: "Gold",
     group: "Metals",

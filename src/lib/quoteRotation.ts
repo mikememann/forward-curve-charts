@@ -12,6 +12,20 @@ export function quoteCursor(next: unknown, length: number): number {
   return ((n % length) + length) % length;
 }
 
+/**
+ * A market with no stored row is filled once, and the cursor stays where it was.
+ * Adding one pair does not add a write: the fill still stores the same snapshot.
+ */
+export function quoteFillIndex(due: unknown, ids: string[], storedIds: Iterable<string>): { index: number; next: number } {
+  const length = ids.length;
+  if (!length) return { index: 0, next: 0 };
+  const cursor = quoteCursor(due, length);
+  const have = new Set(storedIds);
+  const missing = ids.findIndex((id) => !have.has(id));
+  if (missing >= 0 && missing !== cursor) return { index: missing, next: cursor };
+  return { index: cursor, next: (cursor + 1) % length };
+}
+
 /** A stored row keeps the flag from the minute it was written. Recompute it on read. */
 export function freshenQuoteFlags(quotes: Quote[], now = new Date()): Quote[] {
   return quotes.map((quote) => {

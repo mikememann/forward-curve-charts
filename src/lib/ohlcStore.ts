@@ -33,7 +33,7 @@ export function rotationIndex(length: number, nowMs: number): number {
 /** A larger file is exported one year at a time so the response stays small. */
 export const CSV_FULL_MAX = 3000;
 
-const PRIORITY = ["brent", "gold", "wti", "corn", "gbpusd", "wheat", "ttf", "nbp-mmbtu", "palm-bursa", "ftse", "nvda", "bp", "gbpeur", "gbpzar", "gbpsek", "cocoa", "sugar", "whprem", "rapeseed", "robusta", "us-cocoa", "sugar-11", "eurusd", "ez-pmi", "uk-pmi"];
+const PRIORITY = ["brent", "gold", "wti", "corn", "gbpusd", "wheat", "ttf", "nbp-mmbtu", "palm-bursa", "ftse", "nvda", "bp", "gbpeur", "gbpzar", "gbpsek", "gbpaed", "cocoa", "sugar", "whprem", "rapeseed", "robusta", "us-cocoa", "sugar-11", "eurusd", "ez-pmi", "uk-pmi"];
 
 export interface SeriesRef {
   id: string;

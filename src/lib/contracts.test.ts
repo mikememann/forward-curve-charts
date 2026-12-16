@@ -27,6 +27,10 @@ test("chart defaults on 25 Nov 2026 match the configured contracts", () => {
   assert.equal(ticker("gold", on).ticker, "GC=F");
   assert.equal(ticker("gold", on).contractTicker, "GCZ26.CMX");
   assert.equal(ticker("ttf", on).ticker, "TTF=F");
+  assert.equal(ticker("gbpaed", on).ticker, "GBPAED=X");
+  assert.equal(ticker("gbpaed", on).group, "FX");
+  assert.equal(ticker("gbpaed", on).fxClose22, true);
+  assert.equal(ticker("gbpaed", on).igEpic, null);
   assert.equal(ticker("bp", on).ticker, "BP.L");
   assert.equal(ticker("ftse", on).ticker, "^FTSE");
 });

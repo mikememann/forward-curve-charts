@@ -15,7 +15,7 @@ import { readStoredRaw, writeStoredRaw } from "@/lib/barStore";
 import { discontinuedOn } from "@/lib/discontinued";
 import { sessionMove } from "@/lib/quoteChange";
 import { keepLastGood } from "@/lib/quoteKeep";
-import { quoteCursor } from "@/lib/quoteRotation";
+import { quoteFillIndex } from "@/lib/quoteRotation";
 import { ttfQuoteFields } from "@/lib/ttfBoard";
 import { loadTtfBoard } from "@/lib/ttfIg";
 import { yahooChart, YahooError } from "@/lib/yahoo";
@@ -378,17 +378,18 @@ export async function refreshQuoteSnapshot(): Promise<{ step: number; id: string
   const views = presentMarkets();
   const previous = await readStoredRaw(QUOTE_SNAPSHOT);
   let quotes: Quote[] = [];
-  let cursor = 0;
+  let cursor: unknown = 0;
   if (previous && previous.startsWith("{")) {
     try {
       const parsed = JSON.parse(previous) as { quotes?: Quote[]; next?: unknown };
-      cursor = quoteCursor(parsed.next, views.length);
       if (Array.isArray(parsed.quotes)) quotes = parsed.quotes;
+      cursor = parsed.next;
     } catch {
       quotes = [];
     }
   }
-  const index = views.length ? cursor % views.length : 0;
+  const fill = quoteFillIndex(cursor, views.map((view) => view.id), quotes.map((row) => row.id));
+  const index = fill.index;
   const view = views[index];
   if (!view) return { step: 0, id: "", stored: 0, total: 0 };
   const fresh = await quoteForView(view);
@@ -412,7 +413,7 @@ export async function refreshQuoteSnapshot(): Promise<{ step: number; id: string
     quotes,
     total: views.length,
     more: false,
-    next: views.length ? (index + 1) % views.length : 0,
+    next: fill.next,
   };
   await writeStoredRaw(QUOTE_SNAPSHOT, JSON.stringify(body));
   return { step: index, id: quote.id, stored: quotes.length, total: views.length };
