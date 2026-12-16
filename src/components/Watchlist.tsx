@@ -44,6 +44,10 @@ interface Props {
   spreads: { id: string; name: string; formula: string }[];
   onAddSpread: (spread: { name: string; formula: string }) => void;
   onRemoveSpread: (id: string) => void;
+  hidden: string[];
+  onHide: (id: string) => void;
+  onShow: (id: string) => void;
+  onShowAll: () => void;
 }
 
 export function Watchlist(props: Props) {
@@ -178,6 +182,7 @@ export function Watchlist(props: Props) {
   const baseGroups = [IG_GROUP, ...GROUPS, "Custom"];
   const filtering = filter.trim().length > 0;
   const sorting = !filtering;
+  const hidden = new Set(props.hidden);
 
   useEffect(() => {
     setOrder(readWatchOrder(localStorage.getItem(WATCH_ORDER_KEY)));
@@ -283,7 +288,7 @@ export function Watchlist(props: Props) {
       const row = byId.get(id);
       return row ? [row] : [];
     });
-    const rows = ordered.filter((row) => rowVisible(group, row));
+    const rows = ordered.filter((row) => !hidden.has(row.id) && rowVisible(group, row));
     if (!rows.length) return null;
     return { group, ig: false as const, rows, ids: ordered.map((row) => row.id) };
   }).filter((block) => block != null);
@@ -320,6 +325,26 @@ export function Watchlist(props: Props) {
         <button type="button" onClick={() => setOrder(null)}>Reset order</button>
         {filtering && <span className="wl-sub">Clear the filter to reorder.</span>}
       </div>
+      {props.hidden.length > 0 && (
+        <details className="wl-hidden">
+          <summary>Show hidden ({props.hidden.length})</summary>
+          <ul>
+            {props.hidden.map((id) => {
+              const market = props.markets.find((row) => row.id === id);
+              const custom = props.custom.find((row) => `custom:${row.ticker}` === id);
+              const missing = props.unavailable.find((row) => row.id === id);
+              const name = market?.name ?? custom?.name ?? missing?.name ?? id;
+              return (
+                <li key={id}>
+                  <span>{name}</span>
+                  <button type="button" onClick={() => props.onShow(id)}>Restore</button>
+                </li>
+              );
+            })}
+          </ul>
+          <button type="button" onClick={props.onShowAll}>Restore all</button>
+        </details>
+      )}
       <div className={`wl-scroll ${editing ? "wl-editing" : ""}`}>
         {groupBlocks.map((block) => {
           if (block.ig) {
@@ -508,6 +533,19 @@ export function Watchlist(props: Props) {
                     <span className="wl-age">
                       {row.unavailable ? row.reason : quote?.last != null && (quote.stale || quote.error) ? (quote.error ?? "not a current price") : quote?.changeBasis === "22:00 UK" ? `vs 22:00 UK · ${age ?? ""}` : age ?? ""}
                     </span>
+                    {!row.removable && (
+                      <button
+                        type="button"
+                        className="wl-hide"
+                        aria-label={`Hide ${row.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          props.onHide(row.id);
+                        }}
+                      >
+                        Hide
+                      </button>
+                    )}
                     {row.removable && (
                       <span
                         className="wl-x"

@@ -96,6 +96,31 @@ export function presetLayout(n: 4 | 6): DeskLayout {
  * Shrinking keeps the panes so expanding again restores them.
  * Growing from an existing multi-chart fills the new slots from the preset.
  */
+/**
+ * Fresh preset panes skip markets the list is hiding.
+ * Panes already on screen stay, including a hidden market opened from a link.
+ */
+export function layoutSkippingHidden(before: DeskLayout, after: DeskLayout, hidden: Iterable<string>, catalog: string[]): DeskLayout {
+  const skip = new Set(hidden);
+  if (skip.size === 0) return after;
+  const replaced =
+    before.layout === 1 && (after.layout === 4 || after.layout === 6) && before.panes.length <= 1
+      ? 0
+      : before.panes.length;
+  const kept = after.panes.map((pane, index) => index < after.layout && (index < replaced || !skip.has(pane.marketId)));
+  const used = new Set(after.panes.filter((_, index) => kept[index]).map((pane) => pane.marketId));
+  let changed = false;
+  const panes = after.panes.map((pane, index) => {
+    if (kept[index] || index >= after.layout) return pane;
+    const nextId = catalog.find((id) => !skip.has(id) && !used.has(id));
+    if (!nextId) return pane;
+    used.add(nextId);
+    changed = true;
+    return { ...pane, marketId: nextId };
+  });
+  return changed ? { ...after, panes } : after;
+}
+
 export function setLayoutCount(desk: DeskLayout, n: LayoutCount): DeskLayout {
   if (n === desk.layout) return desk;
   if ((n === 4 || n === 6) && desk.layout === 1 && desk.panes.length <= 1) {
