@@ -55,7 +55,7 @@ export const X_QUERY_GROUPS: XQueryGroup[] = [
   {
     key: "fx",
     query: search('(sterling OR cable OR "GBP/USD" OR "EUR/USD" OR "pound dollar" OR forex) (from:Reuters OR from:ReutersBiz OR from:Bloomberg OR from:FT OR from:WSJmarkets OR from:fxstreetnews OR from:LiveSquawk OR from:FirstSquawk OR from:DeItaone OR from:zerohedge OR min_faves:20)'),
-    markets: ["gbpusd", "gbpeur", "gbpzar", "gbpsek", "eurusd"],
+    markets: ["gbpusd", "gbpeur", "gbpzar", "gbpsek", "gbpaed", "eurusd"],
   },
   {
     key: "equities",
