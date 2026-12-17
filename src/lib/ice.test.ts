@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { enrich } from "./indicators";
-import { approxHourCandles, closeBar, isNearExpiry, parseIceGmt, parseIceStamp, stripLabel, stripMonthKey, weeklyCloses } from "./iceBars";
+import { approxHourCandles, closeBar, isNearExpiry, parseIceGmt, parseIceStamp, settlementBars, stripLabel, stripMonthKey, weeklyCloses } from "./iceBars";
 
 test("ICE stamps are London wall time, including British Summer Time", () => {
   assert.equal(parseIceStamp("Wed Nov 25 09:30:00 2026"), Date.parse("2026-11-25T09:30:00Z") / 1000);
@@ -39,6 +39,12 @@ test("hourly candles use the 10-minute close range and are labelled by that cons
   assert.equal(bars[1].open, 4020);
   assert.equal(bars[1].high, 4020);
   assert.equal(bars[1].low, 4020);
+});
+
+test("a ranged intraday print is not stored as an ICE daily settlement", () => {
+  const settlement = closeBar(1_700_000_000, 504.1);
+  const intraday = { time: 1_700_086_400, open: 505.1, high: 507, low: 501.9, close: 501.9, volume: 0 };
+  assert.deepEqual(settlementBars([settlement, intraday]), [settlement]);
 });
 
 test("close-only bars do not invent a stochastic or ATR", () => {

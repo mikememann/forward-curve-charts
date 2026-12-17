@@ -5,6 +5,7 @@ import { decorateNbp } from "@/lib/nbpCandlesRun";
 import { stepPalm } from "@/lib/palmBursa";
 import { warmEuronext, type EnxSymbol } from "@/lib/euronext";
 import { loadSourceBars } from "@/lib/longHistory";
+import { settlementBars } from "@/lib/iceBars";
 import { spreadLegs, whitePremium } from "@/lib/whprem";
 import { yahooDaily } from "@/lib/yahoo";
 import { findMarket, presentMarkets } from "@/lib/marketModel";
@@ -151,7 +152,8 @@ async function updateOne(row: HistorySeries, dry = false): Promise<OhlcRun> {
       } else {
         windowFrom = last == null ? null : overlapFrom(last);
         const loaded = await loadSourceBars({ market, ticker: row.ticker, strip: "front" }, null);
-        incoming = mergePermanent(incoming, since(loaded.bars, windowFrom)).bars;
+        const settlements = settlementBars(since(loaded.bars, windowFrom));
+        incoming = mergePermanent(incoming, settlements).bars;
         fetched = fetched === "seed-prebuild" ? "seed-prebuild+ice" : windowFrom == null ? "ice" : "ice-tail";
         base.source = loaded.label;
         await clearIceBackoff(row.marketId);
