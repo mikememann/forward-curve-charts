@@ -188,11 +188,14 @@ export async function backfillSugarEpic(opts?: { maxPages?: number }): Promise<{
   const target = Math.floor(Date.now() / 1000) - 2 * 365 * 86_400;
   let pages = 0;
   let stopped: "floor" | "complete" | "pages" | "error" = "pages";
-  const tailSize = sugarArchivePage(currentAllowance()?.remainingAllowance ?? null);
+  const known = await storedAllowance();
+  let remaining = currentAllowance()?.remainingAllowance ?? known?.remaining ?? null;
+  const tailSize = sugarArchivePage(remaining);
   if (tailSize > 0) {
     try {
       const recent = await fetchIgDailyPage(SUGAR_EPIC, { max: Math.min(20, tailSize) });
       await rememberAllowance(recent.allowance);
+      remaining = recent.allowance?.remainingAllowance ?? currentAllowance()?.remainingAllowance ?? remaining;
       archive.bars = mergeArchive(archive.bars, recent.bars);
     } catch {
       stopped = "error";
@@ -200,7 +203,7 @@ export async function backfillSugarEpic(opts?: { maxPages?: number }): Promise<{
   }
   if (!archive.cursor && archive.bars[0]) archive.cursor = archiveCursor(archive.bars[0].time);
   while (pages < maxPages && !archive.done && (archive.bars[0]?.time ?? Infinity) > target && stopped !== "error") {
-    const size = sugarArchivePage(currentAllowance()?.remainingAllowance ?? null);
+    const size = sugarArchivePage(remaining);
     if (size <= 0) {
       stopped = "floor";
       break;
@@ -215,6 +218,7 @@ export async function backfillSugarEpic(opts?: { maxPages?: number }): Promise<{
     }
     pages += 1;
     await rememberAllowance(got.allowance);
+    remaining = got.allowance?.remainingAllowance ?? currentAllowance()?.remainingAllowance ?? remaining;
     const merged = mergeArchive(archive.bars, got.bars);
     const grew = extendedEarlier(archive.bars, merged);
     archive.bars = merged;
@@ -249,7 +253,7 @@ export async function backfillSugarEpic(opts?: { maxPages?: number }): Promise<{
     earliest: first ? isoDay(first.time) : null,
     latest: last ? isoDay(last.time) : null,
     pages,
-    remaining: currentAllowance()?.remainingAllowance ?? null,
+    remaining,
     stopped,
   };
 }
