@@ -553,7 +553,7 @@ export function ChartWorkspace() {
                 ? `stale · ${payload?.lastBarUnix ? formatLondon(payload.lastBarUnix, "date") : quote?.lastUpdatedLabel ?? ""}`
                 : headerChange != null
                   ? `${formatChange(headerChange, headerDecimals)}  ${formatPct(headerChangePct)}`
-                  : ""}
+                  : headerPrice != null ? "—" : ""}
             </span>
             <em>{showingThis && payload ? (timeframe === "1d" || timeframe === "1w" ? "vs previous session" : "vs previous bar") : quote?.changeBasis === "22:00 UK" ? "vs 22:00 UK" : ""}</em>
             {viewModel && headerPrice != null && (

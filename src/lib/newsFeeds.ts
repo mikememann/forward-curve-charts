@@ -67,8 +67,8 @@ export const NEWS_FEEDS: NewsFeed[] = [
   { id: "bund", group: "Macro", query: "German bund yields", markets: [{ id: "de-1y", name: "Germany 1y" }, { id: "de-5y", name: "Germany 5y" }, { id: "de-10y", name: "Germany 10y" }] },
   { id: "gsci", group: "Macro", query: "S&P GSCI commodity index", markets: [{ id: "gsci", name: "S&P GSCI" }, { id: "gsci-ag", name: "GSCI Agriculture" }, { id: "gsci-en", name: "GSCI Energy" }] },
   { id: "ism", group: "Macro", query: "ISM manufacturing PMI", markets: [{ id: "ism", name: "ISM manufacturing PMI" }] },
-  { id: "ez-bci", group: "Macro", query: "Euro area business confidence", markets: [{ id: "ez-pmi", name: "Euro area BCI" }] },
-  { id: "uk-bci", group: "Macro", query: "UK business confidence", markets: [{ id: "uk-pmi", name: "UK BCI" }] },
+  { id: "ez-bci", group: "Macro", query: "Euro area business confidence", markets: [{ id: "ez-pmi", name: "Euro area confidence (discontinued)" }] },
+  { id: "uk-bci", group: "Macro", query: "UK business confidence", markets: [{ id: "uk-pmi", name: "UK confidence (discontinued)" }] },
   { id: "hormuz", group: "Macro", query: "Strait of Hormuz shipping", markets: [{ id: "hormuz", name: "Hormuz transits" }] },
 ];
 
@@ -123,8 +123,8 @@ export const BLOOMBERG_RULES: MarketKeyword[] = [
   { ids: [{ id: "de-1y", name: "Germany 1y" }, { id: "de-5y", name: "Germany 5y" }, { id: "de-10y", name: "Germany 10y" }], terms: ["bund"] },
   { ids: [{ id: "gsci", name: "S&P GSCI" }, { id: "gsci-ag", name: "GSCI Agriculture" }, { id: "gsci-en", name: "GSCI Energy" }], terms: ["gsci", "commodity index"] },
   { ids: [{ id: "ism", name: "ISM manufacturing PMI" }], terms: ["ism manufacturing"] },
-  { ids: [{ id: "ez-pmi", name: "Euro area BCI" }], terms: ["euro-area confidence", "eurozone pmi"] },
-  { ids: [{ id: "uk-pmi", name: "UK BCI" }], terms: ["uk business confidence", "uk pmi"] },
+  { ids: [{ id: "ez-pmi", name: "Euro area confidence (discontinued)" }], terms: ["euro-area confidence", "eurozone pmi"] },
+  { ids: [{ id: "uk-pmi", name: "UK confidence (discontinued)" }], terms: ["uk business confidence", "uk pmi"] },
   { ids: [{ id: "hormuz", name: "Hormuz transits" }], terms: ["hormuz"] },
 ];
 
