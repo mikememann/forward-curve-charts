@@ -9,6 +9,7 @@ import { loadSplice } from "@/lib/spliceSeries";
 import { loadExternal } from "@/lib/sources";
 import { bucketBars } from "@/lib/bucket";
 import { delayNoteFor, presentMarkets, type MarketView } from "@/lib/marketModel";
+import { resolveContract } from "@/lib/contracts";
 import { formatLondon, fxSessionReference, isStaleQuote } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 import { readStoredRaw, writeStoredRaw } from "@/lib/barStore";
@@ -37,7 +38,14 @@ export async function loadQuotes(extraTickers: string[] = [], page?: { offset: n
 
 async function quoteForView(view: MarketView): Promise<Quote> {
   try {
-    return await buildQuote(view.ticker, view);
+    const ticker = view.quoteTicker || view.ticker;
+    const quoting = view.quoteTicker ? { ...view, ticker, units: view.quoteUnits || view.units } : view;
+    const quote = await buildQuote(ticker, quoting);
+    if (view.quoteTicker) {
+      quote.ticker = view.quoteTicker;
+      quote.units = view.quoteUnits || quote.units;
+    }
+    return quote;
   } catch (e) {
     return blank(view, e instanceof Error ? e.message : "Couldn't load");
   }
@@ -51,6 +59,8 @@ async function quoteForCustom(ticker: string): Promise<Quote> {
     units: "",
     assetClass: "equity",
     ticker,
+    quoteTicker: null,
+    quoteUnits: null,
     contractTicker: null,
     contractLabel: null,
     contract: null,
@@ -108,10 +118,16 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
   if (view.requiresEnv && !process.env[view.requiresEnv]) {
     return blank(view, `Off until ${view.requiresEnv} is set. No figure is shown without it.`);
   }
+  if (view.id === "ttf") {
+    const igQuote = await ttfIgQuote(view);
+    if (igQuote) return igQuote;
+  }
   if (view.sourceKind === "ice" && view.ice) {
     try {
       return await iceQuote(view);
     } catch (e) {
+      const standIn = await yahooIceStandIn(view);
+      if (standIn) return standIn;
       const message = e instanceof Error ? e.message : "ICE request failed";
       return blank(view, `ICE did not load (${message}). Another market is not substituted.`);
     }
@@ -136,8 +152,20 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
       return blank(view, e instanceof Error ? e.message : "Couldn't load");
     }
   }
-  if (view.sourceKind === "special" && view.seriesId === "urea-me" && view.ticker) {
-    return buildQuote(view.ticker, { ...view, sourceKind: "yahoo", seriesId: null });
+  if (view.id === "urea") {
+    try {
+      const loaded = await loadExternal(
+        { source: "worldbank", seriesId: "Urea", name: view.name, ticker: view.ticker, nativeFrequency: "1mo" },
+        "1d",
+      );
+      const quote = lastQuote(view, "World Bank", loaded.bars, "previous month");
+      quote.contractLabel = "World Bank month";
+      quote.delayNote = "Monthly. UME=F last printed 30 Jul 2026.";
+      quote.changeBasis = quote.changeBasis ? `monthly · ${quote.changeBasis}` : "monthly";
+      return quote;
+    } catch (e) {
+      return blank(view, e instanceof Error ? e.message : "World Bank urea did not load");
+    }
   }
   if (view.sourceKind === "special" && view.seriesId) {
     try {
@@ -174,10 +202,6 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     const bars = await readOhlcYear(id, year);
     if (!bars.length) return discontinuedBlank(view) ?? blank(view, `${view.name} is filled by the hourly job and is not stored yet.`);
     return lastQuote(view, "FRED", bars, "previous month");
-  }
-  if (view.id === "ttf") {
-    const igQuote = await ttfIgQuote(view);
-    if (igQuote) return igQuote;
   }
   if (view.sourceKind !== "yahoo") {
     try {
@@ -273,6 +297,24 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     base.changeBasis = base.changeBasis ? `${base.changeBasis} · Yahoo fallback` : "Yahoo fallback";
   }
   return markDiscontinued(base);
+}
+
+async function yahooIceStandIn(view: MarketView): Promise<Quote | null> {
+  const fallback = view.iceFallback;
+  if (!fallback || fallback.kind !== "yahoo") return null;
+  const ticker = fallback.ticker ?? resolveContract(fallback.contract).ticker;
+  try {
+    const chart = await yahooChart(ticker, "1d", "10d");
+    const bars = bucketBars(chart.bars, "1d");
+    const quote = lastQuote(view, "Yahoo Finance", bars, "previous close");
+    quote.ticker = ticker;
+    quote.proxy = true;
+    quote.proxyNote = fallback.note;
+    quote.changeBasis = quote.changeBasis ? `${quote.changeBasis} · Yahoo fallback` : "Yahoo fallback";
+    return quote;
+  } catch {
+    return null;
+  }
 }
 
 async function ttfIgQuote(view: MarketView): Promise<Quote | null> {
@@ -374,6 +416,40 @@ async function iceQuote(view: MarketView): Promise<Quote> {
  * wall-clock minute: crons only run at a few minutes past the hour, so a
  * minute-based slot left Brent and other markets unvisited for days.
  */
+/** Replace named rows in the snapshot and leave the rotation cursor where it is. */
+export async function refreshQuoteIds(ids: string[]): Promise<{ ids: string[]; stored: number }> {
+  const wanted = new Set(ids);
+  const views = presentMarkets().filter((view) => wanted.has(view.id));
+  const previous = await readStoredRaw(QUOTE_SNAPSHOT);
+  let quotes: Quote[] = [];
+  let cursor: unknown = 0;
+  if (previous && previous.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(previous) as { quotes?: Quote[]; next?: unknown };
+      if (Array.isArray(parsed.quotes)) quotes = parsed.quotes;
+      cursor = parsed.next;
+    } catch {
+      quotes = [];
+    }
+  }
+  for (const view of views) {
+    const fresh = await quoteForView(view);
+    const prior = quotes.find((row) => row.id === fresh.id);
+    quotes = quotes.filter((row) => row.id !== fresh.id);
+    quotes.push(keepLastGood(fresh, prior));
+  }
+  const body = {
+    source: "Yahoo Finance",
+    fetchedAt: new Date().toISOString(),
+    quotes,
+    total: presentMarkets().length,
+    more: false,
+    next: cursor,
+  };
+  await writeStoredRaw(QUOTE_SNAPSHOT, JSON.stringify(body));
+  return { ids: views.map((view) => view.id), stored: quotes.length };
+}
+
 export async function refreshQuoteSnapshot(): Promise<{ step: number; id: string; stored: number; total: number }> {
   const views = presentMarkets();
   const previous = await readStoredRaw(QUOTE_SNAPSHOT);

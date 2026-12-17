@@ -96,7 +96,11 @@ async function loadNative(source: SourceKind, seriesId: string, name: string): P
 
 async function loadFred(id: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
   // A browser User-Agent makes fredgraph.csv hang. Use a plain client name.
-  const csv = await text(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${encodeURIComponent(id)}`, { "User-Agent": "MMCharts/1.0" });
+  // On the worker the full file often comes back as HTTP 520, so ask for three years.
+  const recent = new Date();
+  recent.setUTCFullYear(recent.getUTCFullYear() - 3);
+  const cosd = onCloudflare() ? `&cosd=${recent.toISOString().slice(0, 10)}` : "";
+  const csv = await text(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${encodeURIComponent(id)}${cosd}`, { "User-Agent": "MMCharts/1.0" });
   const bars = parseFredCsv(csv);
   if (!bars.length) throw new DataError(`FRED returned no observations for ${id}`, id);
   return { bars, instrumentName: id };
@@ -177,7 +181,7 @@ async function loadWorldBank(column: string): Promise<{ bars: Bar[]; instrumentN
 
 async function loadEnergyCharts(): Promise<{ bars: Bar[]; instrumentName: string | null }> {
   const end = new Date();
-  const start = new Date(end.getTime() - 120 * 86_400_000);
+  const start = new Date(end.getTime() - 21 * 86_400_000);
   const url = `https://api.energy-charts.info/price?bzn=DE-LU&start=${start.toISOString()}&end=${end.toISOString()}`;
   const body = JSON.parse(await text(url)) as { unix_seconds?: number[]; price?: (number | null)[]; unit?: string };
   const bars: Bar[] = [];

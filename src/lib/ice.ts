@@ -93,6 +93,18 @@ const FALLBACK_IDS: Record<number, { strip: string; marketId: number }[]> = {
     { strip: "May27", marketId: 8293778 },
     { strip: "Nov27", marketId: 8363327 },
   ],
+  254: [
+    { strip: "Feb27", marketId: 6018424 },
+    { strip: "Mar27", marketId: 6018436 },
+    { strip: "Apr27", marketId: 6018416 },
+    { strip: "May27", marketId: 6018440 },
+  ],
+  4331: [
+    { strip: "Jan27", marketId: 6277391 },
+    { strip: "Feb27", marketId: 6277392 },
+    { strip: "Mar27", marketId: 6277393 },
+    { strip: "Apr27", marketId: 6277394 },
+  ],
   236: [
     { strip: "Jan27", marketId: 6342527 },
     { strip: "Feb27", marketId: 6342528 },

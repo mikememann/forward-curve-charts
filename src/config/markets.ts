@@ -28,7 +28,6 @@ export const GROUPS = [
   "LSEG · Macro",
   "LSEG · Bonds",
   "LSEG · Shipping",
-  "LSEG · REGO",
 ] as const;
 export type MarketGroup = (typeof GROUPS)[number];
 export type AssetClass = "future" | "fx" | "equity" | "index" | "macro";
@@ -96,7 +95,7 @@ export interface IceProduct {
 
 /** Previous stand-in, used only when the ICE charting request fails. */
 export type IceFallback =
-  | { kind: "yahoo"; contract: ContractSpec; units: string; note: string }
+  | { kind: "yahoo"; contract: ContractSpec; units: string; note: string; ticker?: string }
   | { kind: "fred"; seriesId: string; nativeFrequency: NativeFrequency; units: string; note: string };
 
 export interface CurveConfig {
@@ -123,6 +122,10 @@ export interface Market {
   assetClass: AssetClass;
   /** Fixed Yahoo ticker. Omit when `contract` supplies the symbol. */
   ticker?: string;
+  /** Quote card symbol when it is not the chart series. */
+  quoteTicker?: string;
+  /** Unit for that quote card. The chart keeps `units`. */
+  quoteUnits?: string;
   contract?: ContractSpec;
   /** Back-adjusted continuous Yahoo series, offered as a chart option. */
   continuous?: string;
@@ -204,19 +207,30 @@ export const markets: Market[] = [
     units: "USD/bbl",
     assetClass: "future",
     decimals: 2,
-    contract: { root: "BZ", venue: "NYM", months: ALL_MONTHS, expiryMonthOffset: -2, expiryDay: 15 },
-    continuous: "BZ=F",
+    ticker: "ICE:B",
+    source: "ice",
+    ice: {
+      specId: 219,
+      productId: 254,
+      hubId: 403,
+      label: "ICE Brent, delayed, close-based, USD/bbl",
+    },
+    iceFallback: {
+      kind: "yahoo",
+      contract: { root: "BZ", venue: "NYM", months: ALL_MONTHS, expiryMonthOffset: -2, expiryDay: 15 },
+      units: "USD/bbl",
+      note: "ICE Brent did not load. This is NYMEX Brent Last Day Financial (BZ) via Yahoo, which cash-settles to ICE Brent. Yahoo's month runs about one month ahead of the ICE screen month.",
+    },
     curve: {
-      count: 18,
-      note: "NYMEX Brent Last Day Financial (BZ) via Yahoo, USD/bbl, not IG points. Yahoo's month code runs about one month ahead of ICE near expiry (ICE Jan-27 still trades into late November while Yahoo is already on Feb-27). Months Yahoo does not return are gaps. Not the same levels as back-adjusted BZ=F.",
+      note: "ICE Brent months, USD/bbl, delayed lasts. Months the charting list does not return are absent. Not the NYMEX BZ curve. IG points are a separate series and are not stitched on.",
     },
     alsoIn: "LSEG · Main",
-    exactness: "near-exact",
+    exactness: "exact",
     ric: "LCOc1",
-    infoNote:
-      "Yahoo's BZ month runs about one month ahead of ICE near expiry. This is NYMEX Brent Last Day Financial, which cash-settles to ICE Brent, not the ICE screen month itself.",
-    licence: "Yahoo terms: free to view, personal use, no redistribution",
-    attribution: "Yahoo Finance",
+    licence: ICE_LICENCE,
+    attribution: "ICE Futures Europe",
+    delayNote: "Delayed. Close-only.",
+    infoNote: "ICE Brent futures, delayed, close-based, USD/bbl. The front month skips a contract within 14 days of delivery. Yahoo NYMEX BZ is only the fallback when the ICE list does not answer.",
     igEpic: "CC.D.LCO.USS.IP",
     sourceChain: IG_THEN_FREE,
   },
@@ -227,19 +241,32 @@ export const markets: Market[] = [
     units: "EUR/MWh",
     assetClass: "future",
     decimals: 3,
-    ticker: "TTF=F",
+    ticker: "ICE:TTF",
+    source: "ice",
+    ice: {
+      specId: 27996665,
+      productId: 4331,
+      hubId: 7979,
+      label: "ICE TTF, delayed, close-based, EUR/MWh",
+    },
+    iceFallback: {
+      kind: "yahoo",
+      contract: { root: "TTF", venue: "NYM", months: ALL_MONTHS, expiryMonthOffset: 0, expiryDay: 1 },
+      ticker: "TTF=F",
+      units: "EUR/MWh",
+      note: "ICE TTF did not load. Yahoo TTF=F is the continuous stand-in, not the ICE screen month.",
+    },
     hideStale: true,
     curve: {
       count: 12,
-      spec: { root: "TTF", venue: "NYM", months: ALL_MONTHS, expiryMonthOffset: 0, expiryDay: 1 },
-      note: "ICE Endex Dutch TTF via IG. Twelve month slots, Month0 (Sep) through Month11 (Aug), sorted by last dealing day. Prices are the bid/offer midpoint divided by 100, in EUR/MWh. Yahoo's TTF month codes are the fallback when IG does not return the strip.",
+      note: "IG bid/offer midpoints for the twelve ICE Endex month slots, divided by 100, in EUR/MWh. When IG does not answer, the curve is the ICE month list. Quarters are omitted. Yahoo TTF=F is not this curve.",
     },
     alsoIn: "LSEG · Main",
-    exactness: "near-exact",
+    exactness: "exact",
     ric: "TRNLTTFMc1",
-    infoNote: "ICE Endex Dutch TTF via IG. The twelve month slots are read directly and the front month is the nearest last dealing day. IG points are divided by 100 to show EUR/MWh. Yahoo TTF=F is the chart series and the quote fallback.",
-    licence: "Yahoo terms: free to view, personal use, no redistribution",
-    attribution: "Yahoo Finance",
+    infoNote: "ICE Endex Dutch TTF. The quote is the IG bid/offer midpoint divided by 100 when IG answers, otherwise the ICE front-month last. The chart is the ICE daily settlement. Yahoo TTF=F is only the last fallback.",
+    licence: ICE_LICENCE,
+    attribution: "ICE Endex",
     // Month0 is the September slot. The quote and curve read Month0–Month11; this field only names the family.
     igEpic: "EN.D.ICETTF.Month0.IP",
     sourceChain: IG_THEN_FREE,

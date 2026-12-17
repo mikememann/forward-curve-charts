@@ -1,21 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { presentMarket, allCurves, catalog } from "./marketModel";
-import { markets } from "@/config/markets";
 import { lsegMarkets, unavailableSeries } from "@/config/lseg";
 
 const on = new Date("2026-11-25T12:00:00Z");
 const later = new Date("2026-12-20T12:00:00Z");
 
 function ticker(id: string, now: Date) {
-  const m = markets.find((x) => x.id === id);
+  const m = catalog().find((x) => x.id === id);
   if (!m) throw new Error(id);
   return presentMarket(m, now);
 }
 
 test("chart defaults on 25 Nov 2026 match the configured contracts", () => {
-  assert.equal(ticker("brent", on).ticker, "BZG27.NYM");
-  assert.equal(ticker("brent", on).contractLabel, "Feb 2027");
+  assert.equal(ticker("brent", on).ticker, "ICE:B");
+  assert.equal(ticker("brent", on).sourceKind, "ice");
+  assert.equal(ticker("brent", on).exactness, "exact");
+  assert.equal(ticker("brent", on).ice?.productId, 254);
   assert.equal(ticker("wheat", on).ticker, "ZWZ26.CBT");
   assert.equal(ticker("wheat", on).contractLabel, "Dec 2026");
   assert.equal(ticker("corn", on).ticker, "ZCH27.CBT");
@@ -26,7 +27,9 @@ test("chart defaults on 25 Nov 2026 match the configured contracts", () => {
   assert.equal(ticker("sugar", on).units, "USD/t");
   assert.equal(ticker("gold", on).ticker, "GC=F");
   assert.equal(ticker("gold", on).contractTicker, "GCZ26.CMX");
-  assert.equal(ticker("ttf", on).ticker, "TTF=F");
+  assert.equal(ticker("ttf", on).ticker, "ICE:TTF");
+  assert.equal(ticker("ttf", on).sourceKind, "ice");
+  assert.equal(ticker("nl-gas", on).ticker, "ICE:TTF");
   assert.equal(ticker("gbpaed", on).ticker, "GBPAED=X");
   assert.equal(ticker("gbpaed", on).group, "FX");
   assert.equal(ticker("gbpaed", on).fxClose22, true);
@@ -36,8 +39,7 @@ test("chart defaults on 25 Nov 2026 match the configured contracts", () => {
 });
 
 test("contracts roll after the expiry rule", () => {
-  assert.equal(ticker("brent", later).ticker, "BZH27.NYM");
-  assert.equal(ticker("brent", later).contractLabel, "Mar 2027");
+  assert.equal(ticker("brent", later).ticker, "ICE:B");
   assert.equal(ticker("wheat", later).ticker, "ZWH27.CBT");
 });
 
@@ -54,6 +56,8 @@ test("curves cover the futures book plus WTI and Henry Hub", () => {
   const ids = allCurves().map((c) => c.id).sort();
   assert.deepEqual(ids, ["brent", "cocoa", "corn", "gold", "hh", "matif-corn", "matif-wheat", "nbp", "rapeseed", "robusta", "sugar", "ttf", "uk-wheat", "wheat", "wti"]);
   assert.equal(allCurves().find((c) => c.id === "cocoa")?.ice, true);
+  assert.equal(allCurves().find((c) => c.id === "brent")?.ice, true);
+  assert.equal(allCurves().find((c) => c.id === "ttf")?.ice, true);
   assert.equal(catalog().some((m) => m.id === "uk-wheat" && m.source === "ice"), true);
   assert.equal(unavailableSeries.some((u) => u.id === "uk-wheat" || u.id === "white-sugar" || u.id === "london-cocoa-exact"), false);
 });
