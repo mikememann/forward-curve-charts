@@ -188,6 +188,7 @@ function ChartPaneInner(props: Props, ref: ForwardedRef<PaneHandle>) {
     // The edge cached the continuous body against the first contract URLs. rev misses that entry.
     if (!spread && viewModel?.sourceKind === "euronext") params.set("rev", "2");
     if (!spread && viewModel?.id === "sugar") params.set("rev", "3");
+    if (!spread && viewModel?.id === "gbpaed") params.set("rev", "1");
     if (!spread && (viewModel?.id === "sugar-11" || viewModel?.id === "whprem")) params.set("rev", "2");
     if (!spread && settings.source && settings.source !== "auto") params.set("source", settings.source);
     const url = `/api/ohlc?${params}`;

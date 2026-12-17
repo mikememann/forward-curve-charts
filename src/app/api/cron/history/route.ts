@@ -6,7 +6,7 @@ import { PALM_IG_EPIC } from "@/config/approvedIg";
 import { backfillSugarEpic } from "@/lib/igArchiveRun";
 import { browseIgNavigation, lookupIgMarket, probeIgDaily, searchIgMarkets } from "@/lib/ig";
 import { json } from "@/lib/http";
-import { rebuildOhlcIndex, repairOhlcRange, writeChartReady } from "@/lib/ohlcDb";
+import { rebuildOhlcIndex, repairFxWick, repairOhlcRange, writeChartReady } from "@/lib/ohlcDb";
 import { runOhlcUpdate } from "@/lib/ohlcJob";
 import { palmScheduledHour } from "@/lib/palmSnapshot";
 import { kvWritesPaused } from "@/lib/ohlcStore";
@@ -65,7 +65,7 @@ export async function GET(req: Request) {
     });
   }
   if (
-    (url.searchParams.get("index") === "1" || url.searchParams.get("repair") === "1" || url.searchParams.get("ready"))
+    (url.searchParams.get("index") === "1" || url.searchParams.get("repair") === "1" || url.searchParams.get("fxwick") === "1" || url.searchParams.get("ready"))
     && await kvBudgetBlocks()
   ) {
     return json({ ok: true, skipped: "kv-write-budget", cap: 700 });
@@ -79,6 +79,13 @@ export async function GET(req: Request) {
     const repairTicker = url.searchParams.get("ticker");
     if (!repairId || !repairTicker) return json({ ok: false, error: "id and ticker are required" }, 400);
     const repaired = await repairOhlcRange(repairId, repairTicker);
+    return json({ ok: true, ...repaired });
+  }
+  if (url.searchParams.get("fxwick") === "1") {
+    const repairId = url.searchParams.get("id");
+    const repairTicker = url.searchParams.get("ticker");
+    if (repairId !== "gbpaed" || repairTicker !== "GBPAED=X") return json({ ok: false, error: "id and ticker must be gbpaed" }, 400);
+    const repaired = await repairFxWick(repairId, repairTicker);
     return json({ ok: true, ...repaired });
   }
   const readyId = url.searchParams.get("ready");
