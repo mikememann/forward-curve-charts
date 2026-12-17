@@ -1,4 +1,18 @@
-export const HIDDEN_MARKETS_KEY = "mm-charts:hidden:v1";
+export const HIDDEN_MARKETS_KEY = "mm-charts:hidden:v2";
+const LEGACY_HIDDEN_KEY = "mm-charts:hidden:v1";
+
+/** Discontinued proxies stay out of the list until someone restores them. */
+export const DEFAULT_HIDDEN = ["ez-pmi", "uk-pmi"];
+
+export function legacyHiddenKey(): string {
+  return LEGACY_HIDDEN_KEY;
+}
+
+/** A saved list is kept. A browser that has never saved one starts with the discontinued proxies hidden. */
+export function initialHidden(stored: string | null, legacy: string | null = null): string[] {
+  if (stored != null) return readHidden(stored);
+  return [...new Set([...DEFAULT_HIDDEN, ...readHidden(legacy)])];
+}
 
 /** Ids the browser list should skip. Storage is a JSON array of market ids. */
 export function readHidden(raw: string | null): string[] {

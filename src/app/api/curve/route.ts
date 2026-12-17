@@ -36,13 +36,14 @@ export async function GET(req: NextRequest) {
           return json(curve, 200, "curve");
         }
       } catch {
-        /* Yahoo's partial TTF curve is the fallback below. */
+        /* The ICE month list is the fallback below. */
       }
     }
     if (def.ice) {
       const market = def.marketId ? findMarket(def.marketId) : null;
       if (!market?.ice) return bad(`No ICE product configured for "${id}"`, 404);
-      if (def.id === "nbp") {
+      const month = (strip: string) => /^[A-Za-z]{3}\d{2}$/.test(strip);
+      if (def.id === "nbp" || def.id === "brent" || def.id === "ttf") {
         const curve = await loadIceBoard({
           id: def.id,
           name: def.name,
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
           decimals: def.decimals,
           note: def.note,
           product: market.ice,
-          keep: (strip) => /^[A-Za-z]{3}\d{2}$/.test(strip) || /^Summer\d{2}$/.test(strip) || /^Winter\d{2}$/.test(strip),
+          keep: (strip) => def.id === "nbp" ? month(strip) || /^Summer\d{2}$/.test(strip) || /^Winter\d{2}$/.test(strip) : month(strip),
         });
         return json(curve, 200, "curve");
       }

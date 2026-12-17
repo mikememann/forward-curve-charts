@@ -10,6 +10,7 @@ import { spreadLegs, whitePremium } from "@/lib/whprem";
 import { yahooDaily } from "@/lib/yahoo";
 import { findMarket, presentMarkets } from "@/lib/marketModel";
 import { clearIceBackoff, iceRetryAt, noteIce429, readCatalog, readOhlcBars, saveOhlc } from "@/lib/ohlcDb";
+import { historyCaughtUp } from "@/lib/discontinued";
 import { historySeries, mergePermanent, overlapFrom, seriesId, type HistorySeries } from "@/lib/ohlcStore";
 import { readPrebuilt } from "@/lib/prebuiltHistory";
 import type { Bar } from "@/lib/types";
@@ -99,7 +100,9 @@ export async function runOhlcUpdate(spec?: { marketId: string; mode?: string | n
   } else {
     const catalog = await readCatalog();
     const lastOf = new Map(catalog.map((row) => [row.id, row.last ?? 0]));
-    row = [...list].sort((a, b) => (lastOf.get(seriesId(a.marketId, a.ticker)) ?? 0) - (lastOf.get(seriesId(b.marketId, b.ticker)) ?? 0) || a.marketId.localeCompare(b.marketId))[0];
+    const open = list.filter((item) => !historyCaughtUp(item.marketId, lastOf.get(seriesId(item.marketId, item.ticker)) ?? 0));
+    const pool = open.length ? open : list;
+    row = [...pool].sort((a, b) => (lastOf.get(seriesId(a.marketId, a.ticker)) ?? 0) - (lastOf.get(seriesId(b.marketId, b.ticker)) ?? 0) || a.marketId.localeCompare(b.marketId))[0];
   }
   if (!row) {
     return { ok: false, id: spec?.marketId ?? "", name: "", ticker: spec?.ticker ?? "", fetched: "none", windowFrom: null, incoming: 0, bars: 0, from: null, to: null, wrote: false, kvWrites: 0, error: "unknown series" };

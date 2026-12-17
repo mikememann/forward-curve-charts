@@ -15,7 +15,7 @@ import { needsDailyChart } from "@/lib/dailyChart";
 import { allCurves, presentMarkets, type MarketView } from "@/lib/marketModel";
 import { fetchCurve, readApiJson } from "@/lib/clientCache";
 import { CHROME_KEY, drawOpen, emptyChrome, parseChrome, setLayoutDraw, setPaneDraw, type ChromePrefs } from "@/lib/chrome";
-import { defaultMarketId, hideMarket, HIDDEN_MARKETS_KEY, readHidden, showMarket } from "@/lib/hiddenMarkets";
+import { defaultMarketId, hideMarket, HIDDEN_MARKETS_KEY, initialHidden, legacyHiddenKey, showMarket } from "@/lib/hiddenMarkets";
 import { decodeLayout, encodeLayout, layoutSkippingHidden, setLayoutCount, singleLayout, type DeskLayout, type LayoutCount, type PaneSettings } from "@/lib/layout";
 import { newId, riskReward, type Drawing, type TradeDrawing } from "@/lib/drawings";
 import { formatChange, formatPct, formatPrice } from "@/lib/format";
@@ -141,7 +141,7 @@ export function ChartWorkspace() {
     const url = new URLSearchParams(window.location.search);
     const fromUrl = decodeLayout(window.location.search);
     const strip = url.get("strip");
-    const hiddenIds = readHidden(localStorage.getItem(HIDDEN_MARKETS_KEY));
+    const hiddenIds = initialHidden(localStorage.getItem(HIDDEN_MARKETS_KEY), localStorage.getItem(legacyHiddenKey()));
     if (fromUrl) {
       if (strip && fromUrl.panes[fromUrl.active]) fromUrl.panes[fromUrl.active].strip = strip;
       setDesk(coerceDaily(fromUrl));
@@ -160,7 +160,7 @@ export function ChartWorkspace() {
       if (prefs?.logScale) base.panes[0].logScale = true;
       if (prefs?.show) base.panes[0].show = { ...DEFAULT_TOGGLES, ...prefs.show };
       if (url.get("view") === "curve") base.panes[0].view = "curve";
-      if (picked?.preferContinuous || picked?.id === "brent") base.panes[0].seriesMode = "continuous";
+      if (picked?.preferContinuous) base.panes[0].seriesMode = "continuous";
       if (strip) base.panes[0].strip = strip;
       setDesk(coerceDaily(base));
     }
@@ -180,7 +180,7 @@ export function ChartWorkspace() {
   }, []);
 
   useEffect(() => {
-    setHidden(readHidden(localStorage.getItem(HIDDEN_MARKETS_KEY)));
+    setHidden(initialHidden(localStorage.getItem(HIDDEN_MARKETS_KEY), localStorage.getItem(legacyHiddenKey())));
     setHiddenReady(true);
   }, []);
 
@@ -423,7 +423,7 @@ export function ChartWorkspace() {
     setCurvePick(null);
     updateActive((p) => ({
       marketId: id,
-      seriesMode: m?.preferContinuous || m?.id === "brent" ? "continuous" : "contract",
+      seriesMode: m?.preferContinuous ? "continuous" : "contract",
       timeframe: m?.intradayOnly && (p.timeframe === "1d" || p.timeframe === "1w")
         ? "1h"
         : needsDailyChart(m) && (p.timeframe === "15m" || p.timeframe === "1h")
@@ -1069,6 +1069,8 @@ function customView(c: CustomSymbol | undefined): MarketView | null {
     units: "",
     assetClass: "equity",
     ticker: c.ticker,
+    quoteTicker: null,
+    quoteUnits: null,
     contractTicker: null,
     contractLabel: null,
     contract: null,

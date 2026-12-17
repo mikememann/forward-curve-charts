@@ -30,6 +30,8 @@ export interface MarketView {
   assetClass: Market["assetClass"] | "equity";
   /** Ticker the chart opens on. */
   ticker: string;
+  quoteTicker: string | null;
+  quoteUnits: string | null;
   contractTicker: string | null;
   contractLabel: string | null;
   contract: ContractInfo | null;
@@ -137,6 +139,8 @@ export function presentMarket(m: Market, now = new Date()): MarketView {
     units: m.units,
     assetClass: m.assetClass,
     ticker,
+    quoteTicker: m.quoteTicker ?? null,
+    quoteUnits: m.quoteUnits ?? null,
     contractTicker: contract?.ticker ?? null,
     contractLabel: contract?.label ?? null,
     contract,

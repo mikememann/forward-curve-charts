@@ -87,11 +87,13 @@ test("a board younger than six hours is reused", () => {
   assert.equal(ttfBoardDue(null, now), true);
 });
 
-test("the catalogue points at the TTF strip and Yahoo stays the chart ticker", () => {
+test("the catalogue points at the TTF strip and the chart is the ICE settlement", () => {
   const market = markets.find((row) => row.id === "ttf");
   assert.equal(market?.igEpic, "EN.D.ICETTF.Month0.IP");
-  assert.equal(market?.ticker, "TTF=F");
+  assert.equal(market?.ticker, "ICE:TTF");
+  assert.equal(market?.ice?.productId, 4331);
   assert.match(market?.infoNote ?? "", /divided by 100/);
+  assert.match(market?.licence ?? "", /ICE/);
   assert.doesNotMatch(market?.infoNote ?? "", /CME stand-in/);
   const rows = catalog().map((row) => ({ id: row.id, igEpic: row.igEpic ?? null, igEpicAlt: row.igEpicAlt ?? null }));
   for (let n = 0; n < 12; n++) assert.equal(marketIdForEpic(ttfEpic(n), rows), "ttf");
