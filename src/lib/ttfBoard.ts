@@ -162,7 +162,7 @@ export function ttfCurveFromBoard(board: TtfBoard): CurveResponse | null {
     source: "IG",
     delayNote: "IG bid/offer midpoints for the twelve ICE Endex month slots, divided by 100. Week and month changes are not on this strip.",
     fetchedAt: new Date(board.fetchedAt).toISOString(),
-    note: "ICE Endex Dutch TTF via IG, sorted by last dealing day. Yahoo's TTF months are used only when IG returns fewer than four priced slots.",
+    note: "ICE Endex Dutch TTF via IG, sorted by last dealing day. The ICE month list is used only when IG returns fewer than four priced slots.",
     points,
     gaps: board.slots.filter((slot) => slot.price == null).map((slot) => `${slot.epic}: no bid or offer`),
     spreads: curveSpreads(points),
