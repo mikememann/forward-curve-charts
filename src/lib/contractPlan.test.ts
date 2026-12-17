@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   CONTRACT_WRITES_PER_DAY,
   backfillRemaining,
+  contractBackfillHour,
   emptyContractIndex,
   finishDay,
   mergeContractRows,
@@ -30,6 +31,14 @@ test("brent's front month is stored before a later market", () => {
 test("a market that is not listed yet is discovered before its months are fetched", () => {
   const step = pickContractStep(emptyContractIndex(now), [], ["nbp", "sugar"], now);
   assert.deepEqual(step, { type: "discover", marketId: "nbp" });
+});
+
+test("curve-month backfill runs on even hours except 16:00 UTC", () => {
+  assert.equal(contractBackfillHour(new Date("2026-12-17T14:15:00Z")), true);
+  assert.equal(contractBackfillHour(new Date("2026-12-17T00:15:00Z")), true);
+  assert.equal(contractBackfillHour(new Date("2026-12-17T16:15:00Z")), false);
+  assert.equal(contractBackfillHour(new Date("2026-12-17T13:15:00Z")), false);
+  assert.equal(contractBackfillHour(new Date("2026-12-17T15:15:00Z")), false);
 });
 
 test("the daily write budget stops the queue", () => {

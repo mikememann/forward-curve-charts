@@ -20,6 +20,15 @@ export const CONTRACT_WRITES_PER_DAY = 36;
 /** Hourly backfill stops at the write budget, which is about 18 contracts a day. */
 export const CONTRACTS_PER_DAY = 18;
 
+/**
+ * Curve-month backfill only on even UTC hours, and never at 16:00.
+ * 16:15 UTC is the palm snapshot. Every other hour updates one daily series.
+ */
+export function contractBackfillHour(now: Date): boolean {
+  const hour = now.getUTCHours();
+  return hour % 2 === 0 && hour !== 16;
+}
+
 export type ContractKind = "yahoo" | "ice" | "euronext";
 
 export interface ContractTarget {
