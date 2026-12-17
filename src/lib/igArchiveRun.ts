@@ -14,6 +14,7 @@ import {
   preferEmptyArchive,
   rollPageSize,
   sortIgMarkets,
+  sugarArchivePage,
   weeklyFromDaily,
   windowBefore,
 } from "@/lib/igArchive";
@@ -166,6 +167,91 @@ export async function igArchiveStatus(): Promise<{ reserve: number; allowance: A
     }
   }
   return { reserve: IG_ARCHIVE_RESERVE, allowance: await storedAllowance(), epics };
+}
+
+const SUGAR_EPIC = "CC.D.LSU.USS.IP";
+
+/** Walk London sugar backwards a few pages, stopping at the sugar allowance floor. */
+export async function backfillSugarEpic(opts?: { maxPages?: number }): Promise<{
+  ok: boolean;
+  bars: number;
+  added: number;
+  earliest: string | null;
+  latest: string | null;
+  pages: number;
+  remaining: number | null;
+  stopped: "floor" | "complete" | "pages" | "error";
+}> {
+  const maxPages = Math.max(1, Math.min(6, opts?.maxPages ?? 4));
+  const archive = await readIgArchive(SUGAR_EPIC);
+  const before = archive.bars.length;
+  const target = Math.floor(Date.now() / 1000) - 2 * 365 * 86_400;
+  let pages = 0;
+  let stopped: "floor" | "complete" | "pages" | "error" = "pages";
+  const tailSize = sugarArchivePage(currentAllowance()?.remainingAllowance ?? null);
+  if (tailSize > 0) {
+    try {
+      const recent = await fetchIgDailyPage(SUGAR_EPIC, { max: Math.min(20, tailSize) });
+      await rememberAllowance(recent.allowance);
+      archive.bars = mergeArchive(archive.bars, recent.bars);
+    } catch {
+      stopped = "error";
+    }
+  }
+  if (!archive.cursor && archive.bars[0]) archive.cursor = archiveCursor(archive.bars[0].time);
+  while (pages < maxPages && !archive.done && (archive.bars[0]?.time ?? Infinity) > target && stopped !== "error") {
+    const size = sugarArchivePage(currentAllowance()?.remainingAllowance ?? null);
+    if (size <= 0) {
+      stopped = "floor";
+      break;
+    }
+    const window = archive.cursor ? windowBefore(archive.cursor) : null;
+    let got;
+    try {
+      got = await fetchIgDailyPage(SUGAR_EPIC, window ? { from: window.from, to: window.to, max: size } : { max: size });
+    } catch {
+      stopped = "error";
+      break;
+    }
+    pages += 1;
+    await rememberAllowance(got.allowance);
+    const merged = mergeArchive(archive.bars, got.bars);
+    const grew = extendedEarlier(archive.bars, merged);
+    archive.bars = merged;
+    if (!got.bars.length) {
+      archive.emptyWindows += 1;
+      if (!window?.from || archive.emptyWindows >= 3) {
+        archive.done = true;
+        archive.cursor = null;
+        stopped = "complete";
+      } else {
+        archive.cursor = window.from;
+      }
+    } else if (!grew) {
+      archive.done = true;
+      archive.cursor = null;
+      archive.emptyWindows = 0;
+      stopped = "complete";
+    } else {
+      archive.emptyWindows = 0;
+      archive.done = false;
+      archive.cursor = archive.bars[0] ? archiveCursor(archive.bars[0].time) : null;
+    }
+    await writeArchive(SUGAR_EPIC, archive);
+  }
+  if (archive.bars.length !== before && pages === 0) await writeArchive(SUGAR_EPIC, archive);
+  const first = archive.bars[0];
+  const last = archive.bars.at(-1);
+  return {
+    ok: stopped !== "error",
+    bars: archive.bars.length,
+    added: Math.max(0, archive.bars.length - before),
+    earliest: first ? isoDay(first.time) : null,
+    latest: last ? isoDay(last.time) : null,
+    pages,
+    remaining: currentAllowance()?.remainingAllowance ?? null,
+    stopped,
+  };
 }
 
 export async function runIgArchive(opts?: { timeBudgetMs?: number; maxPages?: number }): Promise<ArchiveRunResult> {

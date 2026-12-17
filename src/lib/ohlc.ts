@@ -10,6 +10,7 @@ import { buildDailyHistory } from "@/lib/longHistory";
 import { rollLabel } from "@/lib/igEpic";
 import { sanitiseBars } from "@/lib/bars";
 import { currentAllowance, igConfigured } from "@/lib/ig";
+import { readIgArchive } from "@/lib/igArchiveRun";
 import { loadRolledIgBars } from "@/lib/igSeries";
 import { loadIceSeries } from "@/lib/ice";
 import { SERVER_ENRICH_LIMIT, enrich, lastSma } from "@/lib/indicators";
@@ -67,6 +68,10 @@ export async function loadOhlc(opts: {
       warnings.push("No intraday prints for this series. Showing the monthly steps and the later weekly or daily bars.");
     }
     let dailySource = opts.source ?? "auto";
+    if ((timeframe === "1d" || timeframe === "1w") && market?.id === "sugar" && market.igEpic && dailySource !== "free") {
+      const ig = await sugarIgChart(market, timeframe, want);
+      if (ig) return ig;
+    }
     if ((timeframe === "1d" || timeframe === "1w") && dailySource === "ig" && market?.igEpic) {
       const ig = await explicitIgDaily(market, timeframe);
       if (ig.body) return ig.body;
@@ -278,6 +283,44 @@ async function loadIceOhlc(market: MarketView, timeframe: Timeframe, want: numbe
 }
 
 const IG_POINTS_NOTE = "IG price (IG points). This is how the spread-bet market is quoted. It is not a conversion of the free-data chart, and the two are not stitched together.";
+
+const SUGAR_IG_NOTE = "Daily candles are IG's open, high and low for CC.D.LSU.USS.IP, with IG's close, in dollars per tonne. Older ICE settlement closes are not mixed in. The white premium still uses the ICE settlement.";
+
+/** London sugar's daily chart is the IG archive, not the ICE settlement line. */
+async function sugarIgChart(market: MarketView, timeframe: Timeframe, want: number): Promise<OhlcResponse | null> {
+  if (!market.igEpic) return null;
+  const archived = await readIgArchive(market.igEpic);
+  if (!archived.bars.length) return null;
+  const daily = archived.bars;
+  const series = timeframe === "1w" ? bucket(daily, "1w") : daily;
+  const from = new Date(daily[0].time * 1000).toISOString().slice(0, 10);
+  const sma200Daily = lastSma(daily.map((bar) => bar.close), 200);
+  const warnings = [
+    `IG daily candles from ${from} (${daily.length} sessions). Older settlement closes are not on this chart.`,
+  ];
+  if (timeframe === "1w") warnings.push("Each week is the open, high, low and close of those IG daily bars.");
+  if (sma200Daily == null) warnings.push(`200-day SMA unavailable: ${daily.length} IG daily bars (200 required).`);
+  return pack(series.slice(-want), {
+    currency: "USD",
+    shortName: market.igEpic,
+    exchangeName: "IG",
+    instrumentType: null,
+    regularMarketPrice: daily.at(-1)?.close ?? null,
+  }, {
+    ticker: market.igEpic,
+    timeframe,
+    market,
+    sma200Daily,
+    warnings,
+    quoteTime: daily.at(-1)?.time ?? null,
+    sourceLabel: "IG Markets",
+    units: "USD/t",
+    infoNote: SUGAR_IG_NOTE,
+    delayNote: "IG historical prices from a spread-bet account. Read-only.",
+    priceSource: "ig",
+    contractLabel: "IG daily",
+  });
+}
 
 /** Explicit IG daily history. Weekly bars are aggregated from those daily OHLC prints. */
 async function explicitIgDaily(market: MarketView, timeframe: Timeframe): Promise<{ body: OhlcResponse } | { body: null; failure: string }> {

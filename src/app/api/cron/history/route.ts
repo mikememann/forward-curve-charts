@@ -2,6 +2,7 @@ import { allowKvWrites, kvBudgetBlocks, onCloudflare } from "@/lib/barStore";
 import { runContractCron } from "@/lib/contractArchive";
 import { cronShouldRun } from "@/lib/cachePolicy";
 import { PALM_IG_EPIC } from "@/config/approvedIg";
+import { backfillSugarEpic } from "@/lib/igArchiveRun";
 import { browseIgNavigation, lookupIgMarket, probeIgDaily, searchIgMarkets } from "@/lib/ig";
 import { json } from "@/lib/http";
 import { rebuildOhlcIndex, repairOhlcRange, writeChartReady } from "@/lib/ohlcDb";
@@ -26,6 +27,10 @@ export async function GET(req: Request) {
   if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) return json({ ok: false, error: "unauthorized" }, 401);
   allowKvWrites(true);
   const url = new URL(req.url);
+  if (url.searchParams.get("igsugar") === "1") {
+    const filled = await backfillSugarEpic({ maxPages: 4 });
+    return json({ ok: filled.ok, sugar: filled });
+  }
   const igprobe = url.searchParams.get("igprobe");
   if (igprobe != null) {
     const epic = igprobe.trim().slice(0, 40);

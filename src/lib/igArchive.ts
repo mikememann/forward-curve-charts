@@ -6,6 +6,8 @@ import type { Bar } from "@/lib/types";
 export const IG_ARCHIVE_RESERVE = 3000;
 /** Points asked from IG in one backwards page. */
 export const IG_ARCHIVE_PAGE = 200;
+/** London sugar backfill stops here so a chart fill cannot spend the rest of the week. */
+export const SUGAR_IG_FLOOR = 4500;
 /** Recent bars for a contract that has just rolled. Not a historical backfill. */
 export const IG_ROLL_PAGE = 20;
 
@@ -33,6 +35,11 @@ export function archivePageSize(remaining: number | null, reserve = IG_ARCHIVE_R
 
 export function rollPageSize(remaining: number | null): number {
   return Math.min(IG_ROLL_PAGE, archivePageSize(remaining));
+}
+
+/** One sugar page, or zero once the remaining allowance is at the sugar floor. */
+export function sugarArchivePage(remaining: number | null, floor = SUGAR_IG_FLOOR, page = IG_ARCHIVE_PAGE): number {
+  return archivePageSize(remaining, floor, page);
 }
 
 /**

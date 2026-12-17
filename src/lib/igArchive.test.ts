@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Bar } from "./types";
-import { allowanceDecision, archiveCursor, archivePageSize, archiveTargets, extendedEarlier, mergeArchive, preferEmptyArchive, rollPageSize, sortIgMarkets, weeklyFromDaily, windowBefore } from "./igArchive";
+import { allowanceDecision, archiveCursor, archivePageSize, archiveTargets, extendedEarlier, mergeArchive, preferEmptyArchive, rollPageSize, sortIgMarkets, sugarArchivePage, weeklyFromDaily, windowBefore } from "./igArchive";
 
 function bar(day: string, close: number): Bar {
   return { time: Date.parse(`${day}T12:00:00Z`) / 1000, open: close, high: close + 2, low: close - 1, close, volume: 1 };
@@ -22,6 +22,13 @@ test("the one daily page looks at an empty archive before the long cocoa file", 
   );
   assert.equal(ordered[0].epic, "CC.D.LSU.USS.IP");
   assert.equal(ordered.at(-1)?.epic, "CC.D.LCC.USS.IP");
+});
+
+test("sugar backfill stops at 4,500 points left", () => {
+  assert.equal(sugarArchivePage(5471), 200);
+  assert.equal(sugarArchivePage(4600), 100);
+  assert.equal(sugarArchivePage(4500), 0);
+  assert.equal(sugarArchivePage(3000), 0);
 });
 
 test("archive budget keeps the 3000-point reserve", () => {
