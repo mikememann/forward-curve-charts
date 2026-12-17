@@ -60,7 +60,8 @@ export async function GET(req: NextRequest) {
       });
     }
   }
-  if (onCloudflare() && timeframe === "1w" && format !== "csv" && !formula && market && source !== "ig" && (!strip || strip === "front")) {
+  const sugarIg = market?.id === "sugar" && source !== "free" && (timeframe === "1d" || timeframe === "1w");
+  if (onCloudflare() && timeframe === "1w" && format !== "csv" && !formula && market && source !== "ig" && !sugarIg && (!strip || strip === "front")) {
     const symbols = [ticker, market.ticker, market.continuous ?? ""].filter((symbol, index, all) => symbol && all.indexOf(symbol) === index);
     for (const symbol of symbols) {
       const stored = await readStoredRaw(weeklyReadyKey(seriesId(market.id, symbol)));
@@ -75,7 +76,7 @@ export async function GET(req: NextRequest) {
       }
     }
   }
-  if (onCloudflare() && timeframe === "1d" && format !== "csv" && !formula && market && source !== "ig" && (!strip || strip === "front")) {
+  if (onCloudflare() && timeframe === "1d" && format !== "csv" && !formula && market && source !== "ig" && !sugarIg && (!strip || strip === "front")) {
     const symbol = ticker || market.ticker;
     const stored = await readStoredRaw(readyKey(seriesId(market.id, symbol)));
     if (stored && stored.startsWith("{")) {
