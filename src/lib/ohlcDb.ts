@@ -1,6 +1,7 @@
 import "server-only";
 import { listStoredKeys, readStoredJson, readStoredRaw, writeStoredJson, writeStoredRaw } from "@/lib/barStore";
 import { sanitiseBar } from "@/lib/bars";
+import { clampFxDailyWicks } from "@/lib/fxWick";
 import { bucketWeekly, chartReadyJson, readyKey, sma200, weeklyReadyKey } from "@/lib/chartReady";
 import { loadEuronextContracts, type EnxSymbol } from "@/lib/euronext";
 import { CLOSE_ONLY_NOTE } from "@/lib/history";
@@ -14,6 +15,7 @@ import {
   nextIceDelaySec,
   seriesId,
   yearFingerprint,
+  yearOf,
   type HistorySeries,
 } from "@/lib/ohlcStore";
 import type { Bar } from "@/lib/types";
@@ -106,6 +108,49 @@ export async function repairOhlcRange(marketId: string, ticker: string): Promise
   }
   await writeChartReady(stored.meta.marketId, stored.meta.ticker, compactBars(bars));
   return { id, fixed, wrote: true };
+}
+
+/**
+ * One Yahoo FX file. Clamps a wick that is wildly outside the surrounding days
+ * and rewrites only the years that changed, plus the chart body.
+ */
+export async function repairFxWick(marketId: string, ticker: string): Promise<{
+  id: string;
+  fixed: number;
+  wrote: boolean;
+  kvWrites: number;
+  bars: { time: number; open: number; high: number; low: number; close: number; prevHigh: number; prevLow: number }[];
+}> {
+  const id = seriesId(marketId, ticker);
+  const stored = await readOhlcBars(id);
+  if (!stored.bars.length) return { id, fixed: 0, wrote: false, kvWrites: 0, bars: [] };
+  const next = clampFxDailyWicks(stored.bars);
+  const changed = new Set<number>();
+  const bars: { time: number; open: number; high: number; low: number; close: number; prevHigh: number; prevLow: number }[] = [];
+  for (let i = 0; i < next.length; i++) {
+    const before = stored.bars[i];
+    const after = next[i];
+    if (before.high === after.high && before.low === after.low) continue;
+    changed.add(yearOf(before.time));
+    bars.push({
+      time: after.time,
+      open: after.open,
+      high: after.high,
+      low: after.low,
+      close: after.close,
+      prevHigh: before.high,
+      prevLow: before.low,
+    });
+  }
+  if (!changed.size) return { id, fixed: 0, wrote: false, kvWrites: 0, bars: [] };
+  let kvWrites = 0;
+  const grouped = groupByYear(next);
+  for (const year of changed) {
+    await writeStoredJson(YEAR(id, year), compactBars(grouped.get(year) ?? []));
+    kvWrites++;
+  }
+  if (await writeChartReady(marketId, ticker, compactBars(next))) kvWrites += 2;
+  return { id, fixed: bars.length, wrote: true, kvWrites, bars };
 }
 
 export async function readOhlcBars(id: string): Promise<{ meta: OhlcMeta | null; bars: Bar[] }> {

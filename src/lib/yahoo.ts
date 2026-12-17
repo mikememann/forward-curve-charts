@@ -1,5 +1,6 @@
 import "server-only";
 import { sanitiseBar } from "@/lib/bars";
+import { clampFxDailyWicks } from "@/lib/fxWick";
 import { DataError } from "@/lib/errors";
 import type { Bar } from "@/lib/types";
 
@@ -143,6 +144,7 @@ export async function yahooDaily(symbol: string, period1: number, period2 = Math
           });
           if (!res.ok) throw new YahooError(`Yahoo Finance HTTP ${res.status}`, symbol);
           const value = parseYahooChart(symbol, await res.json());
+          if (symbol.toUpperCase().endsWith("=X")) value.bars = clampFxDailyWicks(value.bars);
           const span = value.bars.length > 1 ? value.bars[value.bars.length - 1].time - value.bars[0].time : 0;
           if (!best || span > (best.bars.length > 1 ? best.bars[best.bars.length - 1].time - best.bars[0].time : 0)) best = value;
           if (span >= asked * 0.8) {
