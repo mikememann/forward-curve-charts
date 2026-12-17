@@ -288,6 +288,7 @@ async function buildQuote(ticker: string, view: MarketView): Promise<Quote> {
     base.changePct = (base.change / prev) * 100;
     base.changeBasis = "previous close";
   }
+  if (base.last != null && base.change == null && !base.changeBasis) base.changeBasis = "—";
   if (view.pence) base.units = "p";
   if (!base.lastUpdatedLabel && asOfUnix) base.lastUpdatedLabel = formatLondon(asOfUnix, "date");
   if (view.id === "ttf") {

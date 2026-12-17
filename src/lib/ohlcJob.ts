@@ -10,8 +10,7 @@ import { spreadLegs, whitePremium } from "@/lib/whprem";
 import { yahooDaily } from "@/lib/yahoo";
 import { findMarket, presentMarkets } from "@/lib/marketModel";
 import { clearIceBackoff, iceRetryAt, noteIce429, readCatalog, readOhlcBars, saveOhlc } from "@/lib/ohlcDb";
-import { historyCaughtUp } from "@/lib/discontinued";
-import { historySeries, mergePermanent, overlapFrom, seriesId, type HistorySeries } from "@/lib/ohlcStore";
+import { historySeries, mergePermanent, overlapFrom, pickHistoryTarget, seriesId, type HistorySeries } from "@/lib/ohlcStore";
 import { readPrebuilt } from "@/lib/prebuiltHistory";
 import type { Bar } from "@/lib/types";
 
@@ -85,6 +84,9 @@ function isIce429(error: unknown): boolean {
   return error instanceof Error && error.message.includes("ICE HTTP 429");
 }
 
+/** Series this isolate already tried without storing a new bar. */
+const passedWithoutData = new Set<string>();
+
 export async function runOhlcUpdate(spec?: { marketId: string; mode?: string | null; ticker?: string | null; dry?: boolean }): Promise<OhlcRun> {
   const list = historySeries(presentMarkets().map((market) => ({
     id: market.id,
@@ -99,15 +101,23 @@ export async function runOhlcUpdate(spec?: { marketId: string; mode?: string | n
     row = list.find((item) => item.marketId === spec.marketId && (spec.ticker ? item.ticker === spec.ticker : spec.mode ? item.mode === spec.mode : item.mode !== "ig-archive"));
   } else {
     const catalog = await readCatalog();
-    const lastOf = new Map(catalog.map((row) => [row.id, row.last ?? 0]));
-    const open = list.filter((item) => !historyCaughtUp(item.marketId, lastOf.get(seriesId(item.marketId, item.ticker)) ?? 0));
-    const pool = open.length ? open : list;
-    row = [...pool].sort((a, b) => (lastOf.get(seriesId(a.marketId, a.ticker)) ?? 0) - (lastOf.get(seriesId(b.marketId, b.ticker)) ?? 0) || a.marketId.localeCompare(b.marketId))[0];
+    const lastOf = new Map(catalog.map((entry) => [entry.id, entry.last ?? 0]));
+    const chosen = pickHistoryTarget(
+      list.map((item) => {
+        const id = seriesId(item.marketId, item.ticker);
+        return { id, marketId: item.marketId, last: lastOf.get(id) ?? 0 };
+      }),
+      passedWithoutData,
+      Date.now(),
+    );
+    row = chosen ? list.find((item) => seriesId(item.marketId, item.ticker) === chosen) : undefined;
   }
   if (!row) {
     return { ok: false, id: spec?.marketId ?? "", name: "", ticker: spec?.ticker ?? "", fetched: "none", windowFrom: null, incoming: 0, bars: 0, from: null, to: null, wrote: false, kvWrites: 0, error: "unknown series" };
   }
-  return updateOne(row, spec?.dry === true);
+  const result = await updateOne(row, spec?.dry === true);
+  if (!spec?.marketId && result.id && !result.wrote) passedWithoutData.add(result.id);
+  return result;
 }
 
 async function updateOne(row: HistorySeries, dry = false): Promise<OhlcRun> {
