@@ -87,6 +87,11 @@ export function closeBar(time: number, price: number): Bar {
   return { time, open: price, high: price, low: price, close: price, volume: 0 };
 }
 
+/** ICE daily history is a settlement close. A bar with a range is today's 10-minute approximation and is not stored. */
+export function settlementBars(bars: Bar[]): Bar[] {
+  return bars.filter((bar) => bar.open === bar.high && bar.high === bar.low && bar.low === bar.close);
+}
+
 export interface IcePrint {
   time: number;
   price: number;
