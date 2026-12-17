@@ -1069,6 +1069,8 @@ function customView(c: CustomSymbol | undefined): MarketView | null {
     units: "",
     assetClass: "equity",
     ticker: c.ticker,
+    quoteTicker: null,
+    quoteUnits: null,
     contractTicker: null,
     contractLabel: null,
     contract: null,
