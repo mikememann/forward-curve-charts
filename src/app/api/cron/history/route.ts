@@ -1,5 +1,6 @@
 import { allowKvWrites, kvBudgetBlocks, onCloudflare } from "@/lib/barStore";
 import { runContractCron } from "@/lib/contractArchive";
+import { contractBackfillHour } from "@/lib/contractPlan";
 import { cronShouldRun } from "@/lib/cachePolicy";
 import { PALM_IG_EPIC } from "@/config/approvedIg";
 import { backfillSugarEpic } from "@/lib/igArchiveRun";
@@ -89,7 +90,7 @@ export async function GET(req: Request) {
   }
   if (kvWritesPaused()) return json({ ok: true, skipped: "kv-write-pause", until: "2026-12-05T00:00:00Z" });
   if (await kvBudgetBlocks()) return json({ ok: true, skipped: "kv-write-budget", cap: 700 });
-  if (!url.searchParams.get("id")) {
+  if (!url.searchParams.get("id") && contractBackfillHour(new Date())) {
     const step = await runContractCron("backfill");
     if (step.action === "discover" || step.action === "backfill") return json({ ok: true, contracts: step });
   }
