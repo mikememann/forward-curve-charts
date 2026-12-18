@@ -162,7 +162,7 @@ async function oecd(ref: "EA20" | "GBR", name: string, note: string): Promise<Lo
 async function loadIsm(): Promise<LoadedExtra> {
   const key = "ism:mfg:v1";
   const cached = await readStoredBars(key);
-  if (cached.length > 24 && Date.now() / 1000 - cached[cached.length - 1].time < 40 * 86_400) {
+  if (cached.length > 24 && Date.now() / 1000 - cached[cached.length - 1].time < 3 * 86_400) {
     return plain("ISM manufacturing PMI (unverified)", "index", cached, ismNote());
   }
   const res = await fetch("https://www.mfgcalcs.com/data/manufacturing-pmi/mfg-calcs-manufacturing-pmi.csv", {

@@ -33,22 +33,16 @@ export function rotationIndex(length: number, nowMs: number): number {
 }
 
 /**
- * Next daily file to refresh.
- * Discontinued markets are left out. The hour rotates the stalest-first list,
- * and ids already tried with no new bar (this isolate only) are skipped.
- * Nothing is written just to remember the place.
+ * Stalest daily files first. Discontinued markets and ids already tried
+ * without a new bar (this isolate only) are left out. No cursor is stored.
  */
-export function pickHistoryTarget(
+export function historyCandidates(
   rows: { id: string; marketId: string; last: number }[],
   passed: ReadonlySet<string>,
-  nowMs: number,
-): string | null {
-  const open = rows.filter((row) => !discontinuedOn(row.marketId));
-  if (!open.length) return null;
-  const ordered = [...open].sort((a, b) => a.last - b.last || a.id.localeCompare(b.id));
-  const start = rotationIndex(ordered.length, nowMs);
-  const rotated = [...ordered.slice(start), ...ordered.slice(0, start)];
-  return (rotated.find((row) => !passed.has(row.id)) ?? rotated[0]).id;
+): string[] {
+  const open = rows.filter((row) => !discontinuedOn(row.marketId) && !passed.has(row.id));
+  open.sort((a, b) => a.last - b.last || a.id.localeCompare(b.id));
+  return open.map((row) => row.id);
 }
 /** A larger file is exported one year at a time so the response stays small. */
 export const CSV_FULL_MAX = 3000;

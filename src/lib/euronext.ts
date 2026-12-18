@@ -4,6 +4,7 @@ import { chartReadyJson, contractReadyKey, readyCovers, sma200 } from "@/lib/cha
 import { curveSpreads, trimCurve } from "@/lib/curveMath";
 import { DataError } from "@/lib/errors";
 import { findMarket } from "@/lib/marketModel";
+import { contractNeedsRefresh } from "@/lib/sessionAge";
 import { seriesId } from "@/lib/ohlcStore";
 import type { Bar, CurveResponse } from "@/lib/types";
 
@@ -103,7 +104,7 @@ export async function loadEuronextContracts(symbol: EnxSymbol): Promise<EnxContr
 export async function loadEuronextHistory(symbol: EnxSymbol, md: string): Promise<Bar[]> {
   const key = `enx:${symbol}:${md}`;
   const cached = priced(await readStoredBars(key));
-  const fresh = cached.length > 0 && Date.now() / 1000 - cached[cached.length - 1].time < 3 * 86_400;
+  const fresh = cached.length > 0 && !contractNeedsRefresh(cached[cached.length - 1].time, Date.now());
   if (fresh) return cached;
   const url = `https://live.euronext.com/en/ajax/settlements/getHistoricalPricePopup/${symbol}-DPAR?fOrO=F&md=${md}&cOrP=&sp=&startdate=2010-01-01&enddate=${new Date().toISOString().slice(0, 10)}&adjusted=N&nbSession=6000`;
   const html = await enx(url, `https://live.euronext.com/en/product/commodities-futures/${symbol}-DPAR`);
@@ -149,7 +150,7 @@ export async function warmEuronext(symbol: EnxSymbol): Promise<{ pending: string
   }
   for (const contract of nearest) {
     const last = have.get(contract.md) ?? 0;
-    if (last > 0 && Date.now() / 1000 - last < 3 * 86_400) continue;
+    if (!contractNeedsRefresh(last, Date.now())) continue;
     const bars = await loadEuronextHistory(symbol, contract.md);
     if (!bars.length) break;
     const wrote = await publishContractReady(symbol, contract, bars, wanted);

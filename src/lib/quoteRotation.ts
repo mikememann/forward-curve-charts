@@ -26,6 +26,25 @@ export function quoteFillIndex(due: unknown, ids: string[], storedIds: Iterable<
   return { index: cursor, next: (cursor + 1) % length };
 }
 
+/**
+ * One fill still writes the snapshot once. A card that is already behind
+ * is refreshed before a card that is current, and the cursor still advances.
+ */
+export function staleQuoteIndex(
+  ids: string[],
+  quotes: { id: string; asOfUnix: number | null; stale: boolean; last: number | null }[],
+  now = new Date(),
+): number | null {
+  let best: { index: number; asOf: number } | null = null;
+  for (let index = 0; index < ids.length; index++) {
+    const quote = quotes.find((row) => row.id === ids[index]);
+    if (!quote || quote.last == null || quote.asOfUnix == null) continue;
+    if (!quote.stale && !isStaleQuote(quote.asOfUnix, now)) continue;
+    if (!best || quote.asOfUnix < best.asOf) best = { index, asOf: quote.asOfUnix };
+  }
+  return best?.index ?? null;
+}
+
 /** A stored row keeps the flag from the minute it was written. Recompute it on read. */
 export function freshenQuoteFlags(quotes: Quote[], now = new Date()): Quote[] {
   return quotes.map((quote) => {

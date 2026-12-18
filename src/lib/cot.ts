@@ -21,7 +21,8 @@ async function loadIceMarketCot(key: string, market: string): Promise<Bar[]> {
   const cached = await readStoredBars(key);
   const years = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016, 2015, 2014];
   const have = new Set(cached.map((bar) => new Date(bar.time * 1000).getUTCFullYear()));
-  const missing = years.filter((year) => year >= 2025 || !have.has(year));
+    // 2025 and 2026 are always re-read. COTHist2026.csv itself currently ends on 3 Nov 2026.
+    const missing = years.filter((year) => year >= 2025 || !have.has(year));
   const bars = [...cached];
   const deadline = Date.now() + 25_000;
   for (const year of missing) {
