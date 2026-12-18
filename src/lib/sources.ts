@@ -5,6 +5,7 @@ import { bar, bucket, fitFrequency, parseDay, parseMonthCode } from "@/lib/aggre
 import { onCloudflare, readStoredBars, readStoredText, writeStoredBars, writeStoredText } from "@/lib/barStore";
 import { parseBoeCsv, parseBundesbankCsv, parseFredCsv } from "@/lib/parseTables";
 import { parseBlsSeries, parseEcbCsv, parseEiaBrentRows, parseTreasuryYields, treasuryColumn } from "@/lib/publicSeries";
+import { energySeriesResult } from "@/lib/energyCache";
 import { DataError } from "@/lib/errors";
 import type { Bar, Timeframe } from "@/lib/types";
 
@@ -244,14 +245,8 @@ async function energyText(url: string): Promise<string> {
 }
 
 async function loadEnergyCharts(): Promise<{ bars: Bar[]; instrumentName: string | null }> {
-  try {
-    const bars = await loadEnergyDaily();
-    return { bars, instrumentName: "EUR/MWh" };
-  } catch (error) {
-    const stored = await readStoredBars("hist:energy:de-lu:1d");
-    if (stored.length) return { bars: stored, instrumentName: "EUR/MWh" };
-    throw error;
-  }
+  const bars = await loadEnergyDaily();
+  return { bars, instrumentName: "EUR/MWh" };
 }
 
 async function loadElexon(): Promise<{ bars: Bar[]; instrumentName: string | null }> {
@@ -329,6 +324,7 @@ export async function loadEnergyDaily(): Promise<Bar[]> {
   const all: Bar[] = [];
   const deadline = Date.now() + 40_000;
   let misses = 0;
+  let rateLimited = false;
   for (const w of windows) {
     if (Date.now() > deadline) break;
     const url = `https://api.energy-charts.info/price?bzn=DE-LU&start=${w.from.toISOString()}&end=${w.to.toISOString()}`;
@@ -348,13 +344,19 @@ export async function loadEnergyDaily(): Promise<Bar[]> {
     } catch (error) {
       misses += 1;
       const message = error instanceof Error ? error.message : "";
-      if (message.includes("HTTP 429") && cached.length) break;
+      if (message.includes("HTTP 429")) {
+        rateLimited = true;
+        break;
+      }
     }
     if (misses >= 3) break;
   }
+  const outcome = energySeriesResult(all.length, cached.length, rateLimited);
+  if (outcome === "limit") throw new DataError("Energy-Charts HTTP 429", "DE-LU");
+  if (outcome === "empty") throw new DataError("Energy-Charts returned no day-ahead prices", "DE-LU");
+  if (outcome === "keep") return cached;
   const daily = bucket([...cached, ...all], "1d");
-  if (daily.length) await writeStoredBars(key, daily);
-  if (!daily.length) throw new DataError("Energy-Charts returned no day-ahead prices", "DE-LU");
+  await writeStoredBars(key, daily);
   return daily;
 }
 

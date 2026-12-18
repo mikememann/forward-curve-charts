@@ -1133,7 +1133,7 @@ const APPROVED: Market[] = [
     nativeFrequency: "1w",
     licence: "ICE: free to view for personal analysis, not for redistribution",
     attribution: "ICE Futures Europe COT",
-    infoNote: "Managed money net for ICE London cocoa futures. Long minus short. Futures, not futures and options.",
+    infoNote: "Managed money net for ICE London cocoa futures. Long minus short. Futures, not futures and options. The free COTHist file is the source, and it only contains the weeks ICE has published there.",
   },
   {
     id: "ism",
