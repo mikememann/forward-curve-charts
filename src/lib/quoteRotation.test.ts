@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { freshenQuoteFlags, quoteCursor, quoteFillIndex } from "./quoteRotation";
+import { freshenQuoteFlags, quoteCursor, quoteFillIndex, staleQuoteIndex } from "./quoteRotation";
 import type { Quote } from "./types";
 
 function quote(partial: Pick<Quote, "id" | "last" | "asOfUnix" | "stale">): Quote {
@@ -43,6 +43,16 @@ test("a new market is filled once and the cursor stays put", () => {
   assert.deepEqual(first, { index: 3, next: 2 });
   const resume = quoteFillIndex(first.next, ids, ["gbpusd", "gbpeur", "gbpsek", "gbpaed", "gold"]);
   assert.deepEqual(resume, { index: 2, next: 3 });
+});
+
+test("a stale card is chosen ahead of a current one", () => {
+  const ids = ["gbpusd", "ftse", "nvda"];
+  const quotes = [
+    quote({ id: "gbpusd", last: 1.27, asOfUnix: Date.parse("2026-12-18T16:00:00Z") / 1000, stale: false }),
+    quote({ id: "ftse", last: 10496, asOfUnix: Date.parse("2026-12-16T16:00:00Z") / 1000, stale: true }),
+    quote({ id: "nvda", last: 123, asOfUnix: Date.parse("2026-12-15T21:00:00Z") / 1000, stale: true }),
+  ];
+  assert.equal(staleQuoteIndex(ids, quotes, new Date("2026-12-18T09:00:00Z")), 2);
 });
 
 test("a Dec 8 Brent bar is stale on 14 Dec even when the stored flag is false", () => {

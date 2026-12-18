@@ -54,6 +54,14 @@ test("a closed session becomes one snapshot bar and a repeat does not", () => {
   assert.equal(again.bar, null);
 });
 
+test("a bid and offer without a high or low still store the session", () => {
+  const decided = decidePalmSnapshot(quote({ high: null, low: null, open: null }), new Date("2026-12-07T22:30:00Z"), []);
+  assert.equal(decided.reason, "palm-snapshot");
+  assert.equal(decided.bar?.close, 4101);
+  assert.equal(decided.bar?.high, 4102);
+  assert.equal(decided.bar?.low, 4100);
+});
+
 test("an open session, a missing open, and an unchanged holiday are not new days", () => {
   const during = decidePalmSnapshot(quote({ marketStatus: "TRADEABLE" }), new Date("2026-12-08T04:00:00Z"), []);
   assert.equal(during.reason, "palm-open");

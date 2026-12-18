@@ -37,6 +37,19 @@ test("a real move under a tenth of the price is left alone", () => {
   assert.equal(fixed.high, crash.high);
 });
 
+test("a Tesco wick far above the neighbouring days is pulled back", () => {
+  const bars: Bar[] = [];
+  for (let i = 0; i < 10; i++) bars.push(bar(i, 530, 536, 526, 532));
+  const bad = bar(10, 529, 622.5, 525, 533);
+  bars.push(bad);
+  for (let i = 11; i < 21; i++) bars.push(bar(i, 528, 537, 524, 530));
+  const fixed = clampFxDailyWicks(bars)[10];
+  assert.equal(fixed.open, bad.open);
+  assert.equal(fixed.close, bad.close);
+  assert.ok(fixed.high < bad.high);
+  assert.ok(fixed.high > bad.close);
+});
+
 test("an ordinary wide day on a quiet pair is left alone", () => {
   const bars: Bar[] = [];
   for (let i = 0; i < 10; i++) bars.push(quiet(i, 4.85));

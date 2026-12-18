@@ -4,6 +4,7 @@ import type { Market, SourceKind } from "@/config/markets";
 import { bar, bucket, fitFrequency, parseDay, parseMonthCode } from "@/lib/aggregate";
 import { onCloudflare, readStoredBars, readStoredText, writeStoredBars, writeStoredText } from "@/lib/barStore";
 import { parseBoeCsv, parseBundesbankCsv, parseFredCsv } from "@/lib/parseTables";
+import { parseBlsSeries, parseEcbCsv, parseEiaBrentRows, parseTreasuryYields, treasuryColumn } from "@/lib/publicSeries";
 import { DataError } from "@/lib/errors";
 import type { Bar, Timeframe } from "@/lib/types";
 
@@ -81,7 +82,7 @@ function labelFor(source: SourceKind): string {
 
 async function loadNative(source: SourceKind, seriesId: string, name: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
   switch (source) {
-    case "fred": return cached(`fred:${seriesId}`, 30 * 60_000, () => loadFred(seriesId));
+    case "fred": return cached(`fred:${seriesId}`, 30 * 60_000, () => loadFredSeries(seriesId));
     case "boe": return cached(`boe:${seriesId}`, 30 * 60_000, () => loadBoe(seriesId));
     case "bundesbank": return cached(`bbk:${seriesId}`, 30 * 60_000, () => loadBundesbank(seriesId));
     case "cftc": return cached(`cftc:${seriesId}`, 30 * 60_000, () => loadCftc(seriesId));
@@ -92,6 +93,58 @@ async function loadNative(source: SourceKind, seriesId: string, name: string): P
     case "agsi": return cached("agsi:eu", 30 * 60_000, loadAgsi);
     default: throw new DataError(`No adapter for ${name}`, seriesId);
   }
+}
+
+async function loadFredSeries(id: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
+  if (id === "DCOILBRENTEU") return loadEiaBrent();
+  if (treasuryColumn(id)) return loadTreasury(id);
+  if (id === "ECBMRRFR") return loadEcbRate();
+  if (id === "WPU0911" || id === "WPU0912") return loadBls(id);
+  return loadFred(id);
+}
+
+async function loadEiaBrent(): Promise<{ bars: Bar[]; instrumentName: string | null }> {
+  const res = await fetch("https://www.eia.gov/dnav/pet/hist_xls/RBRTEd.xls", {
+    headers: { "User-Agent": "MMCharts/1.0", Accept: "*/*" },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new DataError(`EIA Brent HTTP ${res.status}`, "RBRTE");
+  const book = xlsx.read(new Uint8Array(await res.arrayBuffer()), { type: "array" });
+  const sheet = book.Sheets["Data 1"] ?? book.Sheets[book.SheetNames[1] ?? ""];
+  if (!sheet) throw new DataError("EIA Brent workbook has no price sheet", "RBRTE");
+  const rows = xlsx.utils.sheet_to_json<(string | number | null)[]>(sheet, { header: 1, raw: true });
+  const bars = parseEiaBrentRows(rows);
+  if (!bars.length) throw new DataError("EIA Brent sheet had no prices", "RBRTE");
+  return { bars, instrumentName: "Europe Brent Spot Price FOB" };
+}
+
+async function loadTreasury(id: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
+  const column = treasuryColumn(id);
+  if (!column) throw new DataError(`No Treasury column for ${id}`, id);
+  const year = new Date().getUTCFullYear();
+  const url = `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/${year}/all?type=daily_treasury_yield_curve&field_tdr_date_value=${year}&page&_format=csv`;
+  const csv = await text(url, { "User-Agent": "MMCharts/1.0" });
+  const bars = parseTreasuryYields(csv, column);
+  if (!bars.length) throw new DataError(`Treasury curve had no ${column} yields`, id);
+  return { bars, instrumentName: `US Treasury ${column}` };
+}
+
+async function loadEcbRate(): Promise<{ bars: Bar[]; instrumentName: string | null }> {
+  const url = "https://data-api.ecb.europa.eu/service/data/FM/D.U2.EUR.4F.KR.DFR.LEV?startPeriod=2020-01-01&format=csvdata";
+  const bars = parseEcbCsv(await text(url, { "User-Agent": "MMCharts/1.0", Accept: "text/csv" }));
+  if (!bars.length) throw new DataError("ECB returned no main refinancing rate", "DFR");
+  return { bars, instrumentName: "ECB main refinancing rate" };
+}
+
+async function loadBls(id: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
+  const res = await fetch(`https://api.bls.gov/publicAPI/v1/timeseries/data/${encodeURIComponent(id)}`, {
+    headers: { "User-Agent": "MMCharts/1.0", Accept: "application/json" },
+    cache: "no-store",
+  });
+  if (!res.ok) throw new DataError(`BLS HTTP ${res.status}`, id);
+  const bars = parseBlsSeries(await res.json());
+  if (!bars.length) throw new DataError(`BLS returned no observations for ${id}`, id);
+  return { bars, instrumentName: id };
 }
 
 async function loadFred(id: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
@@ -107,7 +160,7 @@ async function loadFred(id: string): Promise<{ bars: Bar[]; instrumentName: stri
 }
 
 async function loadBoe(code: string): Promise<{ bars: Bar[]; instrumentName: string | null }> {
-  const url = `https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&SeriesCodes=${encodeURIComponent(code)}&UsingCodes=Y&CSVF=TN&Datefrom=01/Jan/1998&Dateto=now`;
+  const url = `https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&SeriesCodes=${encodeURIComponent(code)}&UsingCodes=Y&CSVF=TN&Datefrom=01/Jan/2024&Dateto=now`;
   const bars = parseBoeCsv(await text(url));
   if (!bars.length) throw new DataError(`Bank of England returned no observations for ${code}`, code);
   return { bars, instrumentName: code };
@@ -179,21 +232,26 @@ async function loadWorldBank(column: string): Promise<{ bars: Bar[]; instrumentN
   return { bars, instrumentName: `${column} ${String(units[col] ?? "").trim()}`.trim() };
 }
 
-async function loadEnergyCharts(): Promise<{ bars: Bar[]; instrumentName: string | null }> {
-  const end = new Date();
-  const start = new Date(end.getTime() - 21 * 86_400_000);
-  const url = `https://api.energy-charts.info/price?bzn=DE-LU&start=${start.toISOString()}&end=${end.toISOString()}`;
-  const body = JSON.parse(await text(url)) as { unix_seconds?: number[]; price?: (number | null)[]; unit?: string };
-  const bars: Bar[] = [];
-  const times = body.unix_seconds ?? [];
-  const prices = body.price ?? [];
-  for (let i = 0; i < times.length; i++) {
-    const value = prices[i];
-    if (typeof value !== "number" || !Number.isFinite(value)) continue;
-    bars.push(bar(times[i], value));
+async function energyText(url: string): Promise<string> {
+  try {
+    return await text(url);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (!message.includes("HTTP 429")) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return await text(url);
   }
-  if (!bars.length) throw new DataError("Energy-Charts returned no day-ahead prices", "DE-LU");
-  return { bars, instrumentName: body.unit ?? "EUR/MWh" };
+}
+
+async function loadEnergyCharts(): Promise<{ bars: Bar[]; instrumentName: string | null }> {
+  try {
+    const bars = await loadEnergyDaily();
+    return { bars, instrumentName: "EUR/MWh" };
+  } catch (error) {
+    const stored = await readStoredBars("hist:energy:de-lu:1d");
+    if (stored.length) return { bars: stored, instrumentName: "EUR/MWh" };
+    throw error;
+  }
 }
 
 async function loadElexon(): Promise<{ bars: Bar[]; instrumentName: string | null }> {
@@ -258,9 +316,8 @@ export async function loadEnergyDaily(): Promise<Bar[]> {
   const key = "hist:energy:de-lu:1d";
   const cached = await readStoredBars(key);
   const now = Date.now() / 1000;
-  const spansTenYears = cached.length > 1 && now - cached[0].time > 8 * 365 * 86400;
-  const tailFresh = cached.length > 0 && now - cached[cached.length - 1].time < 2 * 86400;
-  if (spansTenYears && tailFresh) return cached;
+  const tailFresh = cached.length > 0 && now - cached[cached.length - 1].time < 26 * 3600;
+  if (tailFresh) return cached;
   const end = new Date();
   const windows: { from: Date; to: Date }[] = [];
   const windowCount = onCloudflare() ? 2 : 40;
@@ -276,7 +333,7 @@ export async function loadEnergyDaily(): Promise<Bar[]> {
     if (Date.now() > deadline) break;
     const url = `https://api.energy-charts.info/price?bzn=DE-LU&start=${w.from.toISOString()}&end=${w.to.toISOString()}`;
     try {
-      const body = JSON.parse(await text(url)) as { unix_seconds?: number[]; price?: (number | null)[] };
+      const body = JSON.parse(await energyText(url)) as { unix_seconds?: number[]; price?: (number | null)[] };
       const times = body.unix_seconds ?? [];
       const prices = body.price ?? [];
       const raw: Bar[] = [];
@@ -288,8 +345,10 @@ export async function loadEnergyDaily(): Promise<Bar[]> {
       if (!daily.length) misses += 1;
       else misses = 0;
       all.push(...daily);
-    } catch {
+    } catch (error) {
       misses += 1;
+      const message = error instanceof Error ? error.message : "";
+      if (message.includes("HTTP 429") && cached.length) break;
     }
     if (misses >= 3) break;
   }

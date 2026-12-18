@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Bar } from "@/lib/types";
-import { barsToCsv, historySeries, kvWritesPaused, mergePermanent, nextIceDelaySec, parseSeriesId, pickHistoryTarget, rotationIndex, seriesId } from "@/lib/ohlcStore";
+import { barsToCsv, historyCandidates, historySeries, kvWritesPaused, mergePermanent, nextIceDelaySec, parseSeriesId, rotationIndex, seriesId } from "@/lib/ohlcStore";
 
 function bar(day: string, close: number): Bar {
   const time = Date.parse(`${day}T00:00:00Z`) / 1000;
@@ -23,21 +23,15 @@ test("the same overlap is not a change", () => {
   assert.equal(mergePermanent(stored, [bar("2026-12-02", 91)]).changed, false);
 });
 
-test("a discontinued series is skipped and a no-op advances to the next", () => {
+test("a discontinued series is skipped and a no-op advances to the next stale file", () => {
   const rows = [
     { id: "ez-pmi~x", marketId: "ez-pmi", last: 0 },
     { id: "rapeseed~ECO-DPAR", marketId: "rapeseed", last: 50 },
     { id: "matif-wheat~EBM-DPAR", marketId: "matif-wheat", last: 100 },
   ];
-  const now = Date.parse("2026-12-17T13:15:00Z");
-  const first = pickHistoryTarget(rows, new Set(), now);
-  const ordered = ["rapeseed~ECO-DPAR", "matif-wheat~EBM-DPAR"];
-  const start = rotationIndex(ordered.length, now);
-  assert.equal(first, ordered[start]);
-  assert.notEqual(first, "ez-pmi~x");
-  const second = pickHistoryTarget(rows, new Set([first!]), now);
-  assert.equal(second, ordered[(start + 1) % ordered.length]);
-  assert.notEqual(second, first);
+  const first = historyCandidates(rows, new Set());
+  assert.deepEqual(first, ["rapeseed~ECO-DPAR", "matif-wheat~EBM-DPAR"]);
+  assert.deepEqual(historyCandidates(rows, new Set(["rapeseed~ECO-DPAR"])), ["matif-wheat~EBM-DPAR"]);
 });
 
 test("the write pause lasts one UTC day and the hour picks the series", () => {

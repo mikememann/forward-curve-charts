@@ -10,7 +10,7 @@ import { spreadLegs, whitePremium } from "@/lib/whprem";
 import { yahooDaily } from "@/lib/yahoo";
 import { findMarket, presentMarkets } from "@/lib/marketModel";
 import { clearIceBackoff, iceRetryAt, noteIce429, readCatalog, readOhlcBars, saveOhlc } from "@/lib/ohlcDb";
-import { historySeries, mergePermanent, overlapFrom, pickHistoryTarget, seriesId, type HistorySeries } from "@/lib/ohlcStore";
+import { historyCandidates, historySeries, mergePermanent, overlapFrom, seriesId, type HistorySeries } from "@/lib/ohlcStore";
 import { readPrebuilt } from "@/lib/prebuiltHistory";
 import type { Bar } from "@/lib/types";
 
@@ -102,22 +102,28 @@ export async function runOhlcUpdate(spec?: { marketId: string; mode?: string | n
   } else {
     const catalog = await readCatalog();
     const lastOf = new Map(catalog.map((entry) => [entry.id, entry.last ?? 0]));
-    const chosen = pickHistoryTarget(
+    const candidates = historyCandidates(
       list.map((item) => {
         const id = seriesId(item.marketId, item.ticker);
         return { id, marketId: item.marketId, last: lastOf.get(id) ?? 0 };
       }),
       passedWithoutData,
-      Date.now(),
     );
-    row = chosen ? list.find((item) => seriesId(item.marketId, item.ticker) === chosen) : undefined;
+    let result: OhlcRun | null = null;
+    for (const chosen of candidates.slice(0, 3)) {
+      const next = list.find((item) => seriesId(item.marketId, item.ticker) === chosen);
+      if (!next) continue;
+      result = await updateOne(next, false);
+      if (result.wrote) return result;
+      if (result.id) passedWithoutData.add(result.id);
+    }
+    if (result) return result;
+    row = undefined;
   }
   if (!row) {
     return { ok: false, id: spec?.marketId ?? "", name: "", ticker: spec?.ticker ?? "", fetched: "none", windowFrom: null, incoming: 0, bars: 0, from: null, to: null, wrote: false, kvWrites: 0, error: "unknown series" };
   }
-  const result = await updateOne(row, spec?.dry === true);
-  if (!spec?.marketId && result.id && !result.wrote) passedWithoutData.add(result.id);
-  return result;
+  return updateOne(row, spec?.dry === true);
 }
 
 async function updateOne(row: HistorySeries, dry = false): Promise<OhlcRun> {

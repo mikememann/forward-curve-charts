@@ -16,7 +16,7 @@ import { readStoredRaw, writeStoredRaw } from "@/lib/barStore";
 import { discontinuedOn } from "@/lib/discontinued";
 import { sessionMove } from "@/lib/quoteChange";
 import { keepLastGood } from "@/lib/quoteKeep";
-import { quoteFillIndex } from "@/lib/quoteRotation";
+import { quoteFillIndex, staleQuoteIndex } from "@/lib/quoteRotation";
 import { ttfQuoteFields } from "@/lib/ttfBoard";
 import { loadTtfBoard } from "@/lib/ttfIg";
 import { yahooChart, YahooError } from "@/lib/yahoo";
@@ -465,8 +465,12 @@ export async function refreshQuoteSnapshot(): Promise<{ step: number; id: string
       quotes = [];
     }
   }
-  const fill = quoteFillIndex(cursor, views.map((view) => view.id), quotes.map((row) => row.id));
-  const index = fill.index;
+  const ids = views.map((view) => view.id);
+  const fill = quoteFillIndex(cursor, ids, quotes.map((row) => row.id));
+  const staleAt = staleQuoteIndex(ids, quotes, new Date());
+  const chosen = quotes.find((row) => row.id === ids[fill.index]);
+  const chosenStale = !chosen || chosen.last == null || chosen.asOfUnix == null || chosen.stale || isStaleQuote(chosen.asOfUnix);
+  const index = !chosenStale && staleAt != null ? staleAt : fill.index;
   const view = views[index];
   if (!view) return { step: 0, id: "", stored: 0, total: 0 };
   const fresh = await quoteForView(view);

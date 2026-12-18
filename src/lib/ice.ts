@@ -532,11 +532,18 @@ export async function quote(product: IceProduct): Promise<IceContract | null> {
   try {
     const prints = await intraday(chosen.marketId);
     const last = prints.at(-1);
-    if (!last) return chosen;
-    return { ...chosen, lastPrice: last.price, lastTimeUnix: last.time };
+    if (last) return { ...chosen, lastPrice: last.price, lastTimeUnix: last.time };
+  } catch {
+    /* The daily settlement is the next try. */
+  }
+  try {
+    const prints = await daily(chosen.marketId, 1);
+    const last = prints.at(-1);
+    if (last) return { ...chosen, lastPrice: last.price, lastTimeUnix: last.time };
   } catch {
     return chosen;
   }
+  return chosen;
 }
 
 async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {

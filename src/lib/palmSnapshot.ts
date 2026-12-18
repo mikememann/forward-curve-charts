@@ -90,13 +90,15 @@ export function decidePalmSnapshot(quote: PalmQuote, now: Date, existing: Bar[])
   if (!day) return { bar: null, reason: "palm-open", day: null };
   if (existing.some((bar) => dayStamp(bar.time) === day)) return { bar: null, reason: "palm-held", day };
   const close = latest(quote);
-  if (close == null || quote.high == null || quote.low == null) return { bar: null, reason: "palm-no-range", day };
+  const high = quote.high ?? (quote.bid != null && quote.offer != null ? Math.max(quote.bid, quote.offer, close ?? quote.bid) : null);
+  const low = quote.low ?? (quote.bid != null && quote.offer != null ? Math.min(quote.bid, quote.offer, close ?? quote.bid) : null);
+  if (close == null || high == null || low == null) return { bar: null, reason: "palm-no-range", day };
   const open = quote.open ?? close;
   const bar: Bar = {
     time: Date.parse(`${day}T15:30:00Z`) / 1000,
     open: myr(open),
-    high: myr(Math.max(quote.high, open, close)),
-    low: myr(Math.min(quote.low, open, close)),
+    high: myr(Math.max(high, open, close)),
+    low: myr(Math.min(low, open, close)),
     close: myr(close),
     volume: 0,
     ohlcSource: "snapshot",
