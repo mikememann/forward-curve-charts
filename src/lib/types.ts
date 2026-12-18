@@ -142,6 +142,8 @@ export interface Quote {
   referenceTimeUnix: number | null;
   currency: string | null;
   asOfUnix: number | null;
+  /** When this card was last refreshed, even if the price did not change. */
+  triedUnix?: number | null;
   lastUpdatedLabel: string | null;
   stale: boolean;
   delayNote: string;

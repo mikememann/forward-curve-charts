@@ -1,3 +1,4 @@
+import { discontinuedOn } from "@/lib/discontinued";
 import { isStaleQuote } from "@/lib/time";
 import type { Quote } from "@/lib/types";
 
@@ -29,20 +30,33 @@ export function quoteFillIndex(due: unknown, ids: string[], storedIds: Iterable<
 /**
  * One fill still writes the snapshot once. A card that is already behind
  * is refreshed before a card that is current, and the cursor still advances.
+ * Discontinued markets are left alone. Among the stale cards, the one tried
+ * least recently goes next, so a failing card cannot take every cron.
  */
 export function staleQuoteIndex(
   ids: string[],
-  quotes: { id: string; asOfUnix: number | null; stale: boolean; last: number | null }[],
+  quotes: { id: string; asOfUnix: number | null; stale: boolean; last: number | null; triedUnix?: number | null }[],
   now = new Date(),
 ): number | null {
-  let best: { index: number; asOf: number } | null = null;
+  let best: { index: number; tried: number; asOf: number } | null = null;
   for (let index = 0; index < ids.length; index++) {
-    const quote = quotes.find((row) => row.id === ids[index]);
-    if (!quote || quote.last == null || quote.asOfUnix == null) continue;
-    if (!quote.stale && !isStaleQuote(quote.asOfUnix, now)) continue;
-    if (!best || quote.asOfUnix < best.asOf) best = { index, asOf: quote.asOfUnix };
+    const id = ids[index];
+    if (discontinuedOn(id)) continue;
+    const quote = quotes.find((row) => row.id === id);
+    if (!quote) continue;
+    const behind = quote.stale || quote.last == null || quote.asOfUnix == null || isStaleQuote(quote.asOfUnix, now);
+    if (!behind) continue;
+    const tried = quote.triedUnix ?? 0;
+    const asOf = quote.asOfUnix ?? 0;
+    const earlier = !best || tried < best.tried || (tried === best.tried && (asOf < best.asOf || (asOf === best.asOf && index < best.index)));
+    if (earlier) best = { index, tried, asOf };
   }
   return best?.index ?? null;
+}
+
+/** Record this refresh on the card. The price date can stay old. */
+export function withAttempt(quote: Quote, nowMs: number): Quote {
+  return { ...quote, triedUnix: Math.floor(nowMs / 1000) };
 }
 
 /** A stored row keeps the flag from the minute it was written. Recompute it on read. */
