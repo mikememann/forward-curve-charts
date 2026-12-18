@@ -16,7 +16,7 @@ import { readStoredRaw, writeStoredRaw } from "@/lib/barStore";
 import { discontinuedOn } from "@/lib/discontinued";
 import { sessionMove } from "@/lib/quoteChange";
 import { keepLastGood } from "@/lib/quoteKeep";
-import { quoteFillIndex, staleQuoteIndex } from "@/lib/quoteRotation";
+import { quoteFillIndex, staleQuoteIndex, withAttempt } from "@/lib/quoteRotation";
 import { ttfQuoteFields } from "@/lib/ttfBoard";
 import { loadTtfBoard } from "@/lib/ttfIg";
 import { yahooChart, YahooError } from "@/lib/yahoo";
@@ -476,7 +476,8 @@ export async function refreshQuoteSnapshot(): Promise<{ step: number; id: string
   const fresh = await quoteForView(view);
   const prior = quotes.find((row) => row.id === fresh.id);
   quotes = quotes.filter((row) => row.id !== fresh.id);
-  const quote = keepLastGood(fresh, prior);
+  const attemptedAt = Date.now();
+  const quote = withAttempt(keepLastGood(fresh, prior), attemptedAt);
   quotes.push(quote);
   if (view.id !== "ttf") {
     const ttfView = views.find((row) => row.id === "ttf");
@@ -484,7 +485,7 @@ export async function refreshQuoteSnapshot(): Promise<{ step: number; id: string
       const igQuote = await ttfIgQuote(ttfView);
       if (igQuote) {
         quotes = quotes.filter((row) => row.id !== "ttf");
-        quotes.push(igQuote);
+        quotes.push(withAttempt(igQuote, attemptedAt));
       }
     }
   }
